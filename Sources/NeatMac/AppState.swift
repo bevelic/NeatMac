@@ -71,6 +71,7 @@ public final class AppState {
     public let runningAppController = RunningAppController()
     public let trashMonitor: TrashAppMonitor
     public let updateChecker = UpdateChecker()
+    public let updateInstaller = AppUpdateInstaller()
     private var trashPanelController: TrashMonitorPanelController?
 
     // Auto-update state
@@ -80,6 +81,7 @@ public final class AppState {
     public var availableUpdate: AppUpdateInfo?
     public var isCheckingUpdates = false
     public var showUpdateSheet = false
+    public var updateInstallPhase: UpdateInstallPhase = .idle
 
     private static let lastUpdateCheckKey = "NeatMac.lastUpdateCheckTimestamp"
     private static let skippedUpdateVersionKey = "NeatMac.skippedUpdateVersion"
@@ -699,11 +701,63 @@ public final class AppState {
     }
 
     public func skipAvailableUpdate() {
+        updateInstaller.cancelDownload()
         if let version = availableUpdate?.version {
             UserDefaults.standard.set(version, forKey: Self.skippedUpdateVersionKey)
         }
         availableUpdate = nil
+        updateInstallPhase = .idle
         showUpdateSheet = false
+    }
+
+    public func startUpdateDownload() {
+        guard let info = availableUpdate else { return }
+        updateInstallPhase = .downloading(receivedBytes: 0, totalBytes: 0, fraction: 0)
+
+        let installer = updateInstaller
+        let phaseHandler: @Sendable (UpdateInstallPhase) -> Void = { [weak self] phase in
+            Task { @MainActor in
+                self?.updateInstallPhase = phase
+            }
+        }
+
+        Task {
+            do {
+                _ = try await installer.downloadAndPrepare(info: info, onPhase: phaseHandler)
+            } catch is CancellationError {
+                updateInstallPhase = .idle
+            } catch let urlError as URLError where urlError.code == .cancelled {
+                updateInstallPhase = .idle
+            } catch {
+                updateInstallPhase = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    public func cancelUpdateDownload() {
+        updateInstaller.cancelDownload()
+        updateInstallPhase = .idle
+    }
+
+    public func installAndRelaunchUpdate() {
+        guard case .readyToInstall(let newAppURL, let stagingDir) = updateInstallPhase else { return }
+        updateInstallPhase = .installing
+
+        let bundleURL = Bundle.main.bundleURL
+        let targetAppURL: URL = bundleURL.pathExtension.lowercased() == "app"
+            ? bundleURL
+            : URL(fileURLWithPath: "/Applications/NeatMac.app", isDirectory: true)
+
+        do {
+            try updateInstaller.launchInstallAndRelaunch(
+                newAppURL: newAppURL,
+                stagingDirectory: stagingDir,
+                targetAppURL: targetAppURL
+            )
+            NSApp.terminate(nil)
+        } catch {
+            updateInstallPhase = .failed("安装失败：\(error.localizedDescription)")
+        }
     }
 
     public func openUpdateDownload(_ info: AppUpdateInfo) {

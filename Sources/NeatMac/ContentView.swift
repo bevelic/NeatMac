@@ -103,7 +103,10 @@ struct ContentView: View {
                 UpdateAvailableSheetView(
                     currentVersion: state.currentAppVersion,
                     info: info,
-                    onDownload: { state.openUpdateDownload(info) },
+                    phase: state.updateInstallPhase,
+                    onStartDownload: { state.startUpdateDownload() },
+                    onCancelDownload: { state.cancelUpdateDownload() },
+                    onInstallAndRelaunch: { state.installAndRelaunchUpdate() },
                     onOpenReleasePage: { state.openReleasePage(info) },
                     onSkip: { state.skipAvailableUpdate() },
                     onClose: { state.showUpdateSheet = false }

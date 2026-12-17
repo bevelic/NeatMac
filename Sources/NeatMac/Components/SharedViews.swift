@@ -437,7 +437,10 @@ struct DeletionProgressOverlay: View {
 struct UpdateAvailableSheetView: View {
     let currentVersion: String
     let info: AppUpdateInfo
-    let onDownload: () -> Void
+    let phase: UpdateInstallPhase
+    let onStartDownload: () -> Void
+    let onCancelDownload: () -> Void
+    let onInstallAndRelaunch: () -> Void
     let onOpenReleasePage: () -> Void
     let onSkip: () -> Void
     let onClose: () -> Void
@@ -452,7 +455,7 @@ struct UpdateAvailableSheetView: View {
                         .fill(NeatTheme.brandGradient)
                         .frame(width: 48, height: 48)
                         .shadow(color: NeatTheme.brandIndigo.opacity(0.35), radius: 8, y: 4)
-                    Image(systemName: "arrow.down.circle.fill")
+                    Image(systemName: headerIcon)
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(.white)
                 }
@@ -471,7 +474,7 @@ struct UpdateAvailableSheetView: View {
 
                 Spacer()
 
-                NeatIconActionButton(systemImage: "xmark", helpText: "稍后提醒", tint: .primary, action: onClose)
+                NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .primary, action: onClose)
             }
 
             Divider().opacity(0.5)
@@ -489,38 +492,210 @@ struct UpdateAvailableSheetView: View {
                         .textSelection(.enabled)
                         .padding(12)
                 }
-                .frame(height: 150)
+                .frame(height: 132)
                 .background(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
                 )
             }
 
+            // Dynamic download / extract / ready status section
+            phaseStatusView
+
+            // Bottom action buttons
             HStack(spacing: 10) {
-                Button("忽略此版本") {
-                    onSkip()
-                }
-                .buttonStyle(.plain)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                switch phase {
+                case .idle:
+                    Button("忽略此版本") {
+                        onSkip()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
 
-                Spacer()
+                    Spacer()
 
-                Button("查看 Release") {
-                    onOpenReleasePage()
-                }
-                .buttonStyle(NeatSecondaryButtonStyle())
+                    Button("查看 Release") {
+                        onOpenReleasePage()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
 
-                Button {
-                    onDownload()
-                    onClose()
-                } label: {
-                    Label(info.dmgDownloadURL != nil ? "下载新版 (.dmg)" : "前往下载", systemImage: "arrow.down.to.line")
+                    Button {
+                        onStartDownload()
+                    } label: {
+                        Label("下载新版", systemImage: "arrow.down.to.line")
+                    }
+                    .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
+
+                case .downloading:
+                    Spacer()
+                    Button("取消下载") {
+                        onCancelDownload()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+
+                case .extracting, .installing:
+                    Spacer()
+
+                case .readyToInstall:
+                    Button("稍后安装") {
+                        onClose()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+
+                    Spacer()
+
+                    Button {
+                        onInstallAndRelaunch()
+                    } label: {
+                        Label("安装并重启", systemImage: "arrow.clockwise.circle.fill")
+                    }
+                    .buttonStyle(NeatPrimaryButtonStyle(
+                        gradient: LinearGradient(
+                            colors: [NeatTheme.brandEmerald, NeatTheme.brandCyan],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    ))
+
+                case .failed:
+                    Button("查看 Release") {
+                        onOpenReleasePage()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+
+                    Spacer()
+
+                    Button {
+                        onStartDownload()
+                    } label: {
+                        Label("重试下载", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
                 }
-                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
             }
         }
         .padding(22)
-        .frame(width: 460)
+        .frame(width: 470)
+    }
+
+    private var headerIcon: String {
+        switch phase {
+        case .readyToInstall: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        default: return "arrow.down.circle.fill"
+        }
+    }
+
+    @ViewBuilder
+    private var phaseStatusView: some View {
+        switch phase {
+        case .idle:
+            EmptyView()
+
+        case .downloading(let received, let total, let fraction):
+            VStack(spacing: 7) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
+                        Capsule()
+                            .fill(NeatTheme.brandGradient)
+                            .frame(width: max(10, geo.size.width * CGFloat(fraction)))
+                            .shadow(color: NeatTheme.brandCyan.opacity(0.45), radius: 4, y: 1)
+                            .animation(.easeOut(duration: 0.16), value: fraction)
+                    }
+                }
+                .frame(height: 8)
+
+                HStack {
+                    Text(total > 0
+                         ? "正在下载… \(ByteFormat.string(from: received)) / \(ByteFormat.string(from: total))"
+                         : "正在连接下载服务器…")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Int((fraction * 100).rounded()))%")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(NeatTheme.brandIndigo)
+                        .contentTransition(.numericText())
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(NeatTheme.brandIndigo.opacity(0.08))
+            )
+
+        case .extracting:
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("下载完成，正在解压并校验安装包…")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(NeatTheme.brandCyan.opacity(0.08))
+            )
+
+        case .readyToInstall:
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.title3)
+                    .foregroundStyle(NeatTheme.brandEmerald)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("新版本已下载并校验就绪")
+                        .font(.subheadline.weight(.semibold))
+                    Text("点击「安装并重启」将自动替换当前应用并重新打开 NeatMac。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(NeatTheme.brandEmerald.opacity(0.11))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(NeatTheme.brandEmerald.opacity(0.32), lineWidth: 1)
+            )
+
+        case .installing:
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在安装新版本并重启 NeatMac…")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(NeatTheme.brandEmerald.opacity(0.08))
+            )
+
+        case .failed(let message):
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(NeatTheme.brandAmber)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(NeatTheme.brandAmber)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(NeatTheme.brandAmber.opacity(0.10))
+            )
+        }
     }
 }
