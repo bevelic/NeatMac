@@ -433,3 +433,94 @@ struct DeletionProgressOverlay: View {
         .onAppear { pulse = true }
     }
 }
+
+struct UpdateAvailableSheetView: View {
+    let currentVersion: String
+    let info: AppUpdateInfo
+    let onDownload: () -> Void
+    let onOpenReleasePage: () -> Void
+    let onSkip: () -> Void
+    let onClose: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(NeatTheme.brandGradient)
+                        .frame(width: 48, height: 48)
+                        .shadow(color: NeatTheme.brandIndigo.opacity(0.35), radius: 8, y: 4)
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("发现新版本 \(info.title)")
+                        .font(.title3.bold())
+                    HStack(spacing: 6) {
+                        NeatBadgePill(text: "v\(currentVersion)", color: .secondary)
+                        Image(systemName: "arrow.right")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        NeatBadgePill(text: "v\(info.version)", color: NeatTheme.brandIndigo, icon: "sparkles")
+                    }
+                }
+
+                Spacer()
+
+                NeatIconActionButton(systemImage: "xmark", helpText: "稍后提醒", tint: .primary, action: onClose)
+            }
+
+            Divider().opacity(0.5)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("更新说明")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                ScrollView {
+                    Text(info.releaseNotes.isEmpty ? "包含性能优化与问题修复，建议更新体验最新版本。" : info.releaseNotes)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(12)
+                }
+                .frame(height: 150)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+                )
+            }
+
+            HStack(spacing: 10) {
+                Button("忽略此版本") {
+                    onSkip()
+                }
+                .buttonStyle(.plain)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button("查看 Release") {
+                    onOpenReleasePage()
+                }
+                .buttonStyle(NeatSecondaryButtonStyle())
+
+                Button {
+                    onDownload()
+                    onClose()
+                } label: {
+                    Label(info.dmgDownloadURL != nil ? "下载新版 (.dmg)" : "前往下载", systemImage: "arrow.down.to.line")
+                }
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
+            }
+        }
+        .padding(22)
+        .frame(width: 460)
+    }
+}

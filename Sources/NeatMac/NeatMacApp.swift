@@ -46,6 +46,16 @@ struct NeatMacApp: App {
 
             Toggle("应用废纸篓监控", isOn: $appState.isTrashMonitorEnabled)
 
+            Button(appState.availableUpdate.map { "发现新版本 v\($0.version)…" } ?? "检查更新…") {
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+                if appState.availableUpdate != nil {
+                    appState.showUpdateSheet = true
+                } else {
+                    Task { await appState.checkForUpdates(manual: true) }
+                }
+            }
+
             Divider()
 
             Button("退出 NeatMac") {

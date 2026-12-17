@@ -70,7 +70,19 @@ public final class AppState {
     public let deletionEngine: DeletionEngine
     public let runningAppController = RunningAppController()
     public let trashMonitor: TrashAppMonitor
+    public let updateChecker = UpdateChecker()
     private var trashPanelController: TrashMonitorPanelController?
+
+    // Auto-update state
+    public let currentAppVersion: String = {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+    }()
+    public var availableUpdate: AppUpdateInfo?
+    public var isCheckingUpdates = false
+    public var showUpdateSheet = false
+
+    private static let lastUpdateCheckKey = "NeatMac.lastUpdateCheckTimestamp"
+    private static let skippedUpdateVersionKey = "NeatMac.skippedUpdateVersion"
 
     // Trash monitor state
     public var isTrashMonitorEnabled: Bool {
@@ -641,6 +653,65 @@ public final class AppState {
             totalBytes: items.reduce(0) { $0 + $1.size },
             requiresConfirmationEvenForTrash: false
         ) { _ in }
+    }
+
+    // MARK: - Auto Update Checker
+
+    public func checkForUpdates(manual: Bool) async {
+        guard !isCheckingUpdates else { return }
+
+        if !manual {
+            let lastTimestamp = UserDefaults.standard.double(forKey: Self.lastUpdateCheckKey)
+            let twelveHours: TimeInterval = 12 * 3600
+            if lastTimestamp > 0 && Date().timeIntervalSince1970 - lastTimestamp < twelveHours {
+                return
+            }
+        }
+
+        isCheckingUpdates = true
+        let checker = updateChecker
+        let version = currentAppVersion
+
+        let outcome = await checker.checkForUpdates(currentVersion: version)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
+        isCheckingUpdates = false
+
+        switch outcome {
+        case .updateAvailable(let info):
+            let skipped = UserDefaults.standard.string(forKey: Self.skippedUpdateVersionKey)
+            if !manual && skipped == info.version {
+                return
+            }
+            availableUpdate = info
+            if manual {
+                showUpdateSheet = true
+            }
+        case .upToDate(let current, _):
+            availableUpdate = nil
+            if manual {
+                statusMessage = "当前已是最新版本（v\(current)）"
+            }
+        case .failed(let message):
+            if manual {
+                statusMessage = message
+            }
+        }
+    }
+
+    public func skipAvailableUpdate() {
+        if let version = availableUpdate?.version {
+            UserDefaults.standard.set(version, forKey: Self.skippedUpdateVersionKey)
+        }
+        availableUpdate = nil
+        showUpdateSheet = false
+    }
+
+    public func openUpdateDownload(_ info: AppUpdateInfo) {
+        NSWorkspace.shared.open(info.preferredDownloadURL)
+    }
+
+    public func openReleasePage(_ info: AppUpdateInfo) {
+        NSWorkspace.shared.open(info.releasePageURL)
     }
 
     // MARK: - Exclusions

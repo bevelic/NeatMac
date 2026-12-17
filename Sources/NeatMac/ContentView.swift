@@ -98,6 +98,21 @@ struct ContentView: View {
         } message: {
             Text(state.pendingConfirmation?.message ?? "")
         }
+        .sheet(isPresented: $state.showUpdateSheet) {
+            if let info = state.availableUpdate {
+                UpdateAvailableSheetView(
+                    currentVersion: state.currentAppVersion,
+                    info: info,
+                    onDownload: { state.openUpdateDownload(info) },
+                    onOpenReleasePage: { state.openReleasePage(info) },
+                    onSkip: { state.skipAvailableUpdate() },
+                    onClose: { state.showUpdateSheet = false }
+                )
+            }
+        }
+        .task {
+            await state.checkForUpdates(manual: false)
+        }
     }
 
     // MARK: - Custom Translucent Sidebar
@@ -204,6 +219,58 @@ struct ContentView: View {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
                 )
+
+                // Version & Update Check Pill
+                if let update = state.availableUpdate {
+                    Button {
+                        state.showUpdateSheet = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text("发现新版本 v\(update.version)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .background(NeatTheme.brandGradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .shadow(color: NeatTheme.brandIndigo.opacity(0.32), radius: 6, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    HStack {
+                        Text("v\(state.currentAppVersion)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        Button {
+                            Task { await state.checkForUpdates(manual: true) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if state.isCheckingUpdates {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                        .font(.system(size: 10, weight: .medium))
+                                }
+                                Text(state.isCheckingUpdates ? "检查中…" : "检查更新")
+                                    .font(.caption2.weight(.medium))
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(state.isCheckingUpdates)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.top, 2)
+                }
             }
             .padding(12)
         }

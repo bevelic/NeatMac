@@ -465,4 +465,44 @@ struct NeatMacCoreTests {
 
         #expect(groups.isEmpty)
     }
+
+    @Test("UpdateChecker compares semantic versions and parses GitHub release JSON")
+    func testUpdateChecker() throws {
+        #expect(UpdateChecker.isNewer(remoteVersion: "1.0.1", than: "1.0.0"))
+        #expect(UpdateChecker.isNewer(remoteVersion: "v1.2.0", than: "1.1.9"))
+        #expect(!UpdateChecker.isNewer(remoteVersion: "v1.0.0", than: "1.0.0"))
+        #expect(!UpdateChecker.isNewer(remoteVersion: "0.9.9", than: "1.0.0"))
+
+        let json = """
+        {
+          "tag_name": "v1.1.0",
+          "name": "NeatMac v1.1.0",
+          "body": "Added auto-update support.",
+          "html_url": "https://github.com/lvshp/NeatMac/releases/tag/v1.1.0",
+          "published_at": "2026-12-17T02:00:00Z",
+          "draft": false,
+          "assets": [
+            { "name": "NeatMac-v1.1.0-arm64.zip", "browser_download_url": "https://example.com/NeatMac.zip" },
+            { "name": "NeatMac-v1.1.0-arm64.dmg", "browser_download_url": "https://example.com/NeatMac.dmg" }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let checker = UpdateChecker(repository: "lvshp/NeatMac")
+        let outcome = checker.parseReleaseJSON(data: json, currentVersion: "1.0.0")
+        if case .updateAvailable(let info) = outcome {
+            #expect(info.version == "1.1.0")
+            #expect(info.dmgDownloadURL?.absoluteString == "https://example.com/NeatMac.dmg")
+            #expect(info.preferredDownloadURL.absoluteString == "https://example.com/NeatMac.dmg")
+        } else {
+            Issue.record("Expected updateAvailable outcome")
+        }
+
+        let sameOutcome = checker.parseReleaseJSON(data: json, currentVersion: "1.1.0")
+        if case .upToDate = sameOutcome {
+            // ok
+        } else {
+            Issue.record("Expected upToDate outcome")
+        }
+    }
 }
