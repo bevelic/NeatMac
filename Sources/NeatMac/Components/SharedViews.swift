@@ -1,0 +1,435 @@
+import AppKit
+import NeatMacCore
+import SwiftUI
+
+struct FileIconView: View {
+    let url: URL
+    var size: CGFloat = 24
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+    }
+}
+
+struct DeletionModeBar: View {
+    @Binding var mode: DeletionMode
+    var compact: Bool = false
+    @Namespace private var pillNS
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 3) {
+                ForEach(DeletionMode.allCases) { item in
+                    let isSelected = mode == item
+                    let pillColor = item == .permanentDelete ? NeatTheme.brandCoral : NeatTheme.brandIndigo
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            mode = item
+                        }
+                    } label: {
+                        HStack(spacing: 4.5) {
+                            Image(systemName: item == .moveToTrash ? "trash" : "flame.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(item.shortTitle)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(isSelected ? .white : .secondary)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(pillColor)
+                                    .matchedGeometryEffect(id: "deletionModePill", in: pillNS)
+                                    .shadow(color: pillColor.opacity(0.32), radius: 4, y: 2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(
+                RoundedRectangle(cornerRadius: 10.5, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.055))
+            )
+            .fixedSize(horizontal: true, vertical: false)
+
+            if mode == .permanentDelete {
+                Label(compact ? "需二次确认" : "不可恢复 · 需二次确认", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(NeatTheme.brandCoral)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
+        }
+        .animation(NeatTheme.snappySpring, value: mode)
+    }
+}
+
+struct RunningAppBanner: View {
+    let app: InstalledApp
+    let isQuitting: Bool
+    let onQuit: (Bool) -> Void
+
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(NeatTheme.brandAmber.opacity(0.28))
+                    .frame(width: 28, height: 28)
+                    .scaleEffect(pulse ? 1.25 : 0.9)
+                    .opacity(pulse ? 0.2 : 0.8)
+                    .animation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: pulse)
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(NeatTheme.brandAmber)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("「\(app.name)」当前正在运行")
+                    .font(.subheadline.weight(.semibold))
+                Text("卸载前建议先退出应用，避免文件被占用或数据异常。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if isQuitting {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Button("一键退出") {
+                    onQuit(false)
+                }
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.warningGradient))
+
+                Button("强制退出") {
+                    onQuit(true)
+                }
+                .buttonStyle(NeatSecondaryButtonStyle())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(NeatTheme.brandAmber.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(NeatTheme.brandAmber.opacity(0.32), lineWidth: 1)
+        )
+        .onAppear { pulse = true }
+    }
+}
+
+struct ScannedFileRow: View {
+    let item: ScannedFileItem
+    let isSelected: Bool
+    var allowToggleManual: Bool = false
+    let onToggle: () -> Void
+    let onExclude: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 11) {
+            if item.requiresManualAction && !allowToggleManual {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(NeatTheme.brandAmber)
+                    .frame(width: 18)
+                    .help(item.manualReason ?? "受系统保护")
+            } else {
+                NeatCheckbox(
+                    isChecked: isSelected,
+                    accent: item.requiresManualAction ? NeatTheme.brandAmber : NeatTheme.color(for: item.category),
+                    action: onToggle
+                )
+            }
+
+            FileIconView(url: item.url, size: 24)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(item.name)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+
+                    NeatBadgePill(
+                        text: item.category.rawValue,
+                        color: NeatTheme.color(for: item.category),
+                        icon: item.requiresManualAction ? "hand.raised.fill" : nil
+                    )
+                }
+
+                Text(item.url.path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                if let reason = item.manualReason {
+                    Text(reason)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(NeatTheme.brandAmber)
+                }
+            }
+
+            Spacer(minLength: 10)
+
+            Text(ByteFormat.string(from: item.size))
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 2) {
+                if !item.requiresManualAction {
+                    NeatIconActionButton(
+                        systemImage: "shield.slash",
+                        helpText: "加入排除列表",
+                        tint: NeatTheme.brandAmber,
+                        action: onExclude
+                    )
+                }
+
+                NeatIconActionButton(
+                    systemImage: "magnifyingglass",
+                    helpText: "在 Finder 中显示",
+                    tint: NeatTheme.brandIndigo,
+                    action: { RunningAppController.revealInFinder(item.url) }
+                )
+            }
+            .opacity(isHovered ? 1.0 : 0.55)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isHovered
+                      ? (colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.035))
+                      : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+    }
+}
+
+struct DeletionSummaryBanner: View {
+    let summary: DeletionSummary
+    var onRetryWithAdmin: (() -> Void)? = nil
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let isCleanSuccess = summary.failures.isEmpty
+        let tint = isCleanSuccess ? NeatTheme.brandEmerald : NeatTheme.brandAmber
+
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(tint.opacity(0.16))
+                    .frame(width: 32, height: 32)
+                Image(systemName: isCleanSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(tint)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    let actionText = summary.mode == .moveToTrash ? "已移到废纸篓" : "已永久删除"
+                    Text("\(actionText) \(summary.succeededURLs.count) 项，成功释放 \(ByteFormat.string(from: summary.freedBytes))")
+                        .font(.subheadline.weight(.semibold))
+                    if summary.usedAdminPrivileges {
+                        NeatBadgePill(text: "已使用管理员权限", color: NeatTheme.brandIndigo, icon: "key.fill")
+                    }
+                }
+
+                if !summary.failures.isEmpty {
+                    Text("有 \(summary.failures.count) 项未能删除：\(summary.failures.first?.reason ?? "")")
+                        .font(.caption)
+                        .foregroundStyle(NeatTheme.brandAmber)
+                        .lineLimit(2)
+                }
+                if !summary.skippedManualURLs.isEmpty {
+                    Text("已跳过 \(summary.skippedManualURLs.count) 个需手动处理的系统级文件。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            if !summary.permissionBlockedURLs.isEmpty {
+                if let onRetryWithAdmin {
+                    Button("管理员权限重试") {
+                        onRetryWithAdmin()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                }
+                if summary.usedAdminPrivileges {
+                    Button("完全磁盘访问") {
+                        RunningAppController.openFullDiskAccessSettings()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                }
+            }
+
+            NeatIconActionButton(
+                systemImage: "xmark",
+                helpText: "关闭提示",
+                tint: .primary,
+                action: onDismiss
+            )
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .neatCard(cornerRadius: 12, isHighlighted: true, accent: tint)
+    }
+}
+
+struct FloatingBottomDock<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 14) {
+            content
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                .frame(height: 1)
+        }
+    }
+}
+
+struct DeletionProgressOverlay: View {
+    let progress: DeletionProgress
+    @State private var pulse = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var accentColor: Color {
+        if progress.phase == .awaitingAdmin {
+            return NeatTheme.brandAmber
+        }
+        return progress.mode == .permanentDelete ? NeatTheme.brandCoral : NeatTheme.brandIndigo
+    }
+
+    private var barGradient: LinearGradient {
+        if progress.phase == .awaitingAdmin {
+            return NeatTheme.warningGradient
+        }
+        return progress.mode == .permanentDelete ? NeatTheme.destructiveGradient : NeatTheme.brandGradient
+    }
+
+    private var percentage: Int {
+        Int((progress.fractionCompleted * 100).rounded())
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(colorScheme == .dark ? 0.45 : 0.24)
+                .ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                // Animated emblem
+                ZStack {
+                    Circle()
+                        .fill(accentColor.opacity(0.18))
+                        .frame(width: 72, height: 72)
+                        .scaleEffect(pulse ? 1.18 : 0.92)
+                        .opacity(pulse ? 0.25 : 0.85)
+                        .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulse)
+
+                    Circle()
+                        .fill(barGradient)
+                        .frame(width: 52, height: 52)
+                        .shadow(color: accentColor.opacity(0.4), radius: 10, y: 4)
+
+                    Image(systemName: progress.phase == .awaitingAdmin ? "key.fill" : (progress.mode == .permanentDelete ? "flame.fill" : "trash.fill"))
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(spacing: 5) {
+                    Text(progress.phase == .awaitingAdmin
+                         ? "等待管理员授权…"
+                         : (progress.mode == .permanentDelete ? "正在永久删除文件…" : "正在移到废纸篓…"))
+                        .font(.title3.bold())
+
+                    HStack(spacing: 6) {
+                        Text("已处理 \(progress.completedCount) / \(progress.totalCount) 项")
+                        if progress.totalBytes > 0 {
+                            Text("·").foregroundStyle(.quaternary)
+                            Text("已释放 \(ByteFormat.string(from: progress.freedBytes)) / \(ByteFormat.string(from: progress.totalBytes))")
+                                .foregroundStyle(accentColor)
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(NeatTheme.snappySpring, value: progress.completedCount)
+                }
+
+                // Gradient progress bar
+                VStack(spacing: 7) {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08))
+
+                            Capsule()
+                                .fill(barGradient)
+                                .frame(width: max(12, geo.size.width * CGFloat(progress.fractionCompleted)))
+                                .shadow(color: accentColor.opacity(0.45), radius: 5, y: 1)
+                                .animation(.easeOut(duration: 0.2), value: progress.fractionCompleted)
+                        }
+                    }
+                    .frame(height: 9)
+
+                    HStack {
+                        Text(progress.currentItemName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        Spacer(minLength: 12)
+
+                        Text("\(percentage)%")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(accentColor)
+                            .contentTransition(.numericText())
+                    }
+                }
+            }
+            .padding(28)
+            .frame(width: 440)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(accentColor.opacity(0.28), lineWidth: 1.2)
+            )
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.2), radius: 28, y: 12)
+        }
+        .onAppear { pulse = true }
+    }
+}

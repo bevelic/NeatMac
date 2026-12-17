@@ -1,0 +1,374 @@
+import NeatMacCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    @Bindable var state: AppState
+    @State private var isWindowDropTargeted = false
+    @Namespace private var sidebarNS
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebarView
+                .frame(width: 224)
+
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
+                .frame(width: 1)
+                .ignoresSafeArea()
+
+            ZStack(alignment: .top) {
+                NeatCanvasBackground(accent: NeatTheme.accent(for: state.selectedSection))
+
+                VStack(spacing: 0) {
+                    if let summary = state.lastSummary {
+                        DeletionSummaryBanner(
+                            summary: summary,
+                            onRetryWithAdmin: {
+                                state.retryPermissionBlockedWithAdmin()
+                            },
+                            onDismiss: {
+                                withAnimation(NeatTheme.snappySpring) {
+                                    state.lastSummary = nil
+                                }
+                            }
+                        )
+                        .padding(.horizontal, 20)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    } else if let status = state.statusMessage {
+                        statusToast(status)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 14)
+                            .padding(.bottom, 4)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    detailContent
+                        .id(state.selectedSection)
+                        .transition(.opacity.combined(with: .scale(scale: 0.992)))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .animation(NeatTheme.snappySpring, value: state.lastSummary != nil)
+                .animation(NeatTheme.snappySpring, value: state.statusMessage)
+                .animation(.easeOut(duration: 0.18), value: state.selectedSection)
+            }
+        }
+        .overlay {
+            if let progress = state.deletionProgress {
+                DeletionProgressOverlay(progress: progress)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if isWindowDropTargeted && state.selectedSection != .dragDrop {
+                windowDropOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
+        }
+        .animation(NeatTheme.snappySpring, value: isWindowDropTargeted)
+        .animation(NeatTheme.snappySpring, value: state.deletionProgress != nil)
+        .onDrop(of: [.fileURL], isTargeted: $isWindowDropTargeted) { providers in
+            let valid = providers.filter { $0.canLoadObject(ofClass: URL.self) }
+            guard !valid.isEmpty else { return false }
+            for provider in valid {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in
+                        await state.handleDroppedURLs([url])
+                    }
+                }
+            }
+            return true
+        }
+        .alert(
+            state.pendingConfirmation?.title ?? "确认永久删除",
+            isPresented: Binding(
+                get: { state.pendingConfirmation != nil },
+                set: { shown in
+                    if !shown { state.pendingConfirmation = nil }
+                }
+            )
+        ) {
+            Button("取消", role: .cancel) {
+                state.pendingConfirmation = nil
+            }
+            Button("确认永久删除", role: .destructive) {
+                state.confirmPendingDeletion()
+            }
+        } message: {
+            Text(state.pendingConfirmation?.message ?? "")
+        }
+    }
+
+    // MARK: - Custom Translucent Sidebar
+
+    private var sidebarView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Brand header (clears hidden-titlebar traffic lights nicely)
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(NeatTheme.brandGradient)
+                        .frame(width: 34, height: 34)
+                        .shadow(color: NeatTheme.brandIndigo.opacity(0.35), radius: 6, y: 3)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("NeatMac")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                    Text("原生清理与卸载")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 38)
+            .padding(.bottom, 20)
+
+            // Navigation items
+            VStack(spacing: 4) {
+                ForEach(SidebarSection.allCases) { section in
+                    SidebarItemButton(
+                        section: section,
+                        isSelected: state.selectedSection == section,
+                        badgeText: sidebarBadge(for: section),
+                        namespace: sidebarNS
+                    ) {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.selectedSection = section
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+
+            Spacer()
+
+            // Bottom trash monitor + safety cards
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle()
+                            .fill((state.isTrashMonitorEnabled ? NeatTheme.brandCyan : Color.secondary).opacity(0.16))
+                            .frame(width: 24, height: 24)
+                        Image(systemName: "trash.slash.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(state.isTrashMonitorEnabled ? NeatTheme.brandCyan : .secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("废纸篓监控")
+                            .font(.caption.weight(.semibold))
+                        Text(state.isTrashMonitorEnabled ? "移入废纸篓自动提醒" : "已暂停监控")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: $state.isTrashMonitorEnabled)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                }
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+                )
+
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle()
+                            .fill(NeatTheme.brandEmerald.opacity(0.16))
+                            .frame(width: 24, height: 24)
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(NeatTheme.brandEmerald)
+                    }
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("安全边界已启用")
+                            .font(.caption.weight(.semibold))
+                        Text("按需管理员授权 · 保护系统组件")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+                )
+            }
+            .padding(12)
+        }
+        .background(.ultraThinMaterial)
+        .ignoresSafeArea()
+    }
+
+    private func sidebarBadge(for section: SidebarSection) -> String? {
+        switch section {
+        case .uninstaller:
+            return state.installedApps.isEmpty ? nil : "\(state.installedApps.count)"
+        case .dragDrop:
+            return state.droppedAppReport != nil ? "1" : nil
+        case .leftovers:
+            guard state.hasScannedLeftovers, state.totalLeftoverSize > 0 else { return nil }
+            return ByteFormat.string(from: state.totalLeftoverSize)
+        case .systemJunk:
+            guard state.hasScannedJunk, state.totalJunkSize > 0 else { return nil }
+            return ByteFormat.string(from: state.totalJunkSize)
+        case .largeFiles:
+            guard state.hasScannedLargeFiles, state.totalLargeFileSize > 0 else { return nil }
+            return ByteFormat.string(from: state.totalLargeFileSize)
+        case .exclusions:
+            return state.exclusionEntries.isEmpty ? nil : "\(state.exclusionEntries.count)"
+        }
+    }
+
+    private func statusToast(_ status: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .foregroundStyle(NeatTheme.brandCyan)
+            Text(status)
+                .font(.subheadline)
+            Spacer()
+            NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .primary) {
+                withAnimation(NeatTheme.snappySpring) {
+                    state.statusMessage = nil
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .neatCard(cornerRadius: 11, isHighlighted: true, accent: NeatTheme.brandCyan)
+    }
+
+    private var windowDropOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(NeatTheme.brandGradient)
+                        .frame(width: 68, height: 68)
+                        .shadow(color: NeatTheme.brandCyan.opacity(0.45), radius: 16)
+                    Image(systemName: "arrow.down.app.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                Text("松开以扫描并卸载 .app")
+                    .font(.title3.bold())
+                Text("NeatMac 将立即解析 Bundle ID 并列出所有关联文件")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(36)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(NeatTheme.brandGradient, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+            )
+            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch state.selectedSection {
+        case .uninstaller:
+            AppUninstallerView(state: state)
+        case .dragDrop:
+            DragDropUninstallView(state: state)
+        case .leftovers:
+            LeftoverCleanerView(state: state)
+        case .systemJunk:
+            SystemJunkView(state: state)
+        case .largeFiles:
+            LargeFilesView(state: state)
+        case .exclusions:
+            ExclusionListView(state: state)
+        }
+    }
+}
+
+private struct SidebarItemButton: View {
+    let section: SidebarSection
+    let isSelected: Bool
+    let badgeText: String?
+    let namespace: Namespace.ID
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let accent = NeatTheme.accent(for: section)
+
+        Button(action: action) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        .fill(isSelected ? AnyShapeStyle(NeatTheme.gradient(for: section)) : AnyShapeStyle(accent.opacity(0.14)))
+                        .frame(width: 26, height: 26)
+                        .shadow(color: isSelected ? accent.opacity(0.35) : .clear, radius: 4, y: 2)
+
+                    Image(systemName: section.systemImage)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : accent)
+                }
+
+                Text(section.rawValue)
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+
+                Spacer()
+
+                if let badgeText {
+                    Text(badgeText)
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? accent.opacity(0.18) : Color.primary.opacity(0.07))
+                        )
+                        .foregroundStyle(isSelected ? accent : .secondary)
+                        .contentTransition(.numericText())
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7.5)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.88))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(accent.opacity(0.25), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05), radius: 5, y: 2)
+                        .matchedGeometryEffect(id: "sidebarActivePill", in: namespace)
+                } else if isHovered {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+    }
+}
