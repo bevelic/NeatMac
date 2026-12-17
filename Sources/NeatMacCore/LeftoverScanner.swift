@@ -6,14 +6,27 @@ public struct LeftoverScanner: Sendable {
 
     /// Common shared vendor / CLI / runtime directories that should not be flagged as uninstalled-app orphans.
     private static let sharedRuntimeWhitelist: Set<String> = [
-        "adobe", "amazon", "aws", "carthage", "clang", "claude", "cocoapods",
+        "adobe", "amazon", "amplitude", "aws", "carthage", "clang", "claude", "cocoapods",
         "crashreporter", "developer", "docker", "dropbox", "electron", "firefox",
         "gcloud", "gemini", "git", "github", "go", "google", "gradle", "homebrew",
         "intel", "java", "jetbrains", "kubernetes", "llvm", "maven", "meta",
         "microsoft", "mozilla", "node", "npm", "nvidia", "openai", "openssl",
-        "oracle", "pip", "pnpm", "podman", "python", "rust", "rustup", "steam",
-        "swift", "swiftpm", "terraform", "unity", "unreal", "vagrant", "vscode",
-        "xcode", "yarn", "org.swift.swiftpm", "com.google.keystone"
+        "oracle", "parse", "pip", "pnpm", "podman", "python", "realm", "rollbar",
+        "rust", "rustup", "sentrycrash", "steam", "swift", "swiftpm", "terraform",
+        "unity", "unreal", "vagrant", "vscode", "xcode", "yarn",
+        "org.swift.swiftpm", "org.sparkle-project.sparkle", "com.crashlytics",
+        "com.google.keystone", "com.google.softwareupdate", "com.segment.analytics",
+        "com.onevcat.kingfisher", "com.hackemist.sdwebimage", "com.github.kean.nuke"
+    ]
+
+    /// Shared third-party SDK identifier prefixes that are not standalone apps.
+    private static let sharedSDKPrefixes: [String] = [
+        "com.onevcat.kingfisher.",
+        "com.hackemist.sdwebimage.",
+        "com.github.kean.nuke.",
+        "org.alamofire.",
+        "io.sentry.",
+        "com.microsoft.appcenter."
     ]
 
     private static let reverseDNSTLDs: Set<String> = [
@@ -42,8 +55,11 @@ public struct LeftoverScanner: Sendable {
         let locations: [(String, AssociatedFileCategory, Bool)] = [
             // (subpath, category, scanVendorSubfolders)
             ("Application Support", .applicationSupport, true),
+            ("Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments", .preferences, false),
             ("Caches", .caches, true),
             ("Preferences", .preferences, false),
+            ("Preferences/ByHost", .preferences, false),
+            ("PreferencePanes", .preferences, false),
             ("Containers", .containers, false),
             ("Group Containers", .groupContainers, false),
             ("Saved Application State", .savedState, false),
@@ -51,7 +67,8 @@ public struct LeftoverScanner: Sendable {
             ("LaunchAgents", .launchAgents, false),
             ("HTTPStorages", .httpStorages, false),
             ("WebKit", .webKit, false),
-            ("Application Scripts", .applicationScripts, false)
+            ("Application Scripts", .applicationScripts, false),
+            ("Internet Plug-Ins", .applicationSupport, false)
         ]
 
         var grouped: [String: [LeftoverItem]] = [:]
@@ -232,6 +249,10 @@ public struct LeftoverScanner: Sendable {
         if Self.sharedRuntimeWhitelist.contains(identifier.lowercased()) {
             return
         }
+        let lowerID = identifier.lowercased()
+        if Self.sharedSDKPrefixes.contains(where: { lowerID.hasPrefix($0) }) {
+            return
+        }
         if let exclusions, exclusions.isBundleIdentifierExcluded(identifier) {
             return
         }
@@ -240,14 +261,15 @@ public struct LeftoverScanner: Sendable {
         }
 
         let size = FileSizeCalculator.size(of: child)
+        let groupKey = identifier.lowercased()
         let item = LeftoverItem(
             url: child,
             name: name,
             size: size,
-            sourceIdentifier: identifier,
+            sourceIdentifier: groupKey,
             locationCategory: category
         )
-        grouped[identifier, default: []].append(item)
+        grouped[groupKey, default: []].append(item)
     }
 
     private func extractSourceIdentifier(
@@ -261,6 +283,19 @@ public struct LeftoverScanner: Sendable {
         }
 
         var cleaned = rawName
+        if cleaned.lowercased() == ".globalpreferences.plist" {
+            return nil
+        }
+
+        // Strip ByHost hardware UUID suffix: e.g. `com.foo.bar.A1B2C3D4-....plist`
+        if let range = cleaned.range(of: #"\.[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\.plist$"#, options: .regularExpression) {
+            cleaned.removeSubrange(range)
+        }
+
+        // Strip macOS SharedFileList `.sfl2` / `.sfl3` / `.sfl4` / etc.
+        if let range = cleaned.range(of: #"\.sfl\d*$"#, options: [.regularExpression, .caseInsensitive]) {
+            cleaned.removeSubrange(range)
+        }
 
         // Strip well-known file suffixes
         let suffixes = [
@@ -346,6 +381,10 @@ private struct InstalledInventory {
             for embeddedID in discovery.embeddedBundleIdentifiers(in: app.url) {
                 bids.insert(embeddedID)
             }
+            // Also register bundled standalone helper executable names (e.g. `wallpaper-wgpu`)
+            for helperExec in discovery.embeddedHelperExecutableNames(in: app.url) {
+                names.insert(helperExec)
+            }
             names.insert(app.name.lowercased())
             names.insert(app.name.lowercased().replacingOccurrences(of: " ", with: ""))
             names.insert(VendorProductRules.normalizedBaseName(app.name))
@@ -380,6 +419,13 @@ private struct InstalledInventory {
             if lowerID.hasPrefix(bid + ".") || bid.hasPrefix(lowerID + ".") {
                 return true
             }
+            // Protect same-vendor sub-extensions like `com.tencent.qqexdoc` when `com.tencent.qq` is installed
+            if lowerID.hasPrefix(bid) && lowerID.count > bid.count {
+                let remainder = String(lowerID.dropFirst(bid.count))
+                if remainder.hasPrefix("ex") || remainder.hasPrefix("helper") || remainder.hasPrefix("updater") || remainder.hasPrefix("-") || remainder.hasPrefix("_") {
+                    return true
+                }
+            }
         }
 
         let parts = lowerID.split(separator: ".")
@@ -399,6 +445,14 @@ private struct InstalledInventory {
                 let token = String(productToken)
                 if token.count >= 4 && appNames.contains(token) {
                     return true
+                }
+                // Match helper/updater variants like `wetypeupdater` -> installed `wetype`
+                let helperSuffixes = ["updater", "helper", "agent", "daemon", "launcher"]
+                for suffix in helperSuffixes where token.hasSuffix(suffix) {
+                    let base = String(token.dropLast(suffix.count))
+                    if base.count >= 4 && appNames.contains(base) {
+                        return true
+                    }
                 }
             }
         }

@@ -505,4 +505,87 @@ struct NeatMacCoreTests {
             Issue.record("Expected upToDate outcome")
         }
     }
+
+    @Test("DuplicateFileScanner groups exact SHA-256 duplicates and ignores different same-size files")
+    func testDuplicateFileScanner() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let identicalContent = Data(repeating: 0x5A, count: 150_000)
+        var differentContent = Data(repeating: 0x5A, count: 150_000)
+        differentContent[75_000] = 0xFF // same size, same head/tail, different middle!
+
+        let f1 = root.appendingPathComponent("a/photo.bin")
+        let f2 = root.appendingPathComponent("b/photo_copy.bin")
+        let f3 = root.appendingPathComponent("c/different_middle.bin")
+        try FileManager.default.createDirectory(at: f1.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: f2.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: f3.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try identicalContent.write(to: f1)
+        try identicalContent.write(to: f2)
+        try differentContent.write(to: f3)
+
+        let policy = SafetyPolicy(homeDirectory: root, darwinUserCacheDirectory: nil, darwinUserTempDirectory: nil)
+        let scanner = DuplicateFileScanner(homeDirectory: root, safetyPolicy: policy)
+        let groups = scanner.scan(directory: root, minimumBytes: 100_000)
+
+        #expect(groups.count == 1)
+        #expect(groups.first?.items.count == 2)
+        #expect(groups.first?.reclaimableBytes == 150_000)
+    }
+
+    @Test("DeveloperCleanerScanner detects Xcode, Brew, Node caches, Rust target, and node_modules safely")
+    func testDeveloperCleanerScanner() throws {
+        let fakeHome = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: fakeHome) }
+
+        try writeFile(fakeHome.appendingPathComponent("Library/Developer/Xcode/DerivedData/Demo/out.o"), size: 8192)
+        try writeFile(fakeHome.appendingPathComponent("Library/Caches/Homebrew/pkg.tar.gz"), size: 4096)
+        try writeFile(fakeHome.appendingPathComponent(".npm/_cacache/index"), size: 4096)
+
+        // Real Rust project with Cargo.toml + >1MB target
+        try writeFile(fakeHome.appendingPathComponent("Projects/my-rust/Cargo.toml"), size: 128)
+        try writeFile(fakeHome.appendingPathComponent("Projects/my-rust/target/debug/bin"), size: 1_200_000)
+
+        // Random folder named target WITHOUT Cargo.toml (must be ignored!)
+        try writeFile(fakeHome.appendingPathComponent("Projects/non-rust/target/data.bin"), size: 1_200_000)
+
+        // Real Node project with package.json + >1MB node_modules
+        try writeFile(fakeHome.appendingPathComponent("Projects/my-web/package.json"), size: 128)
+        try writeFile(fakeHome.appendingPathComponent("Projects/my-web/node_modules/pkg/index.js"), size: 1_200_000)
+
+        let policy = SafetyPolicy(homeDirectory: fakeHome, darwinUserCacheDirectory: nil, darwinUserTempDirectory: nil)
+        let scanner = DeveloperCleanerScanner(homeDirectory: fakeHome, safetyPolicy: policy)
+        let groups = scanner.scanAll()
+
+        let xcode = groups.first { $0.category == .xcode }
+        let brew = groups.first { $0.category == .homebrew }
+        let nodeCaches = groups.first { $0.category == .nodeCaches }
+        let rust = groups.first { $0.category == .rustTargets }
+        let nodeMods = groups.first { $0.category == .nodeModules }
+
+        #expect(xcode?.items.count == 1)
+        #expect(brew?.items.count == 1)
+        #expect(nodeCaches?.items.count == 1)
+        #expect(rust?.items.count == 1)
+        #expect(nodeMods?.items.count == 1)
+    }
+
+    @Test("SpaceExplorerScanner sizes and sorts children descending")
+    func testSpaceExplorerScanner() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try writeFile(root.appendingPathComponent("BigDir/data.bin"), size: 50_000)
+        try writeFile(root.appendingPathComponent("SmallFile.txt"), size: 2_000)
+
+        let scanner = SpaceExplorerScanner(safetyPolicy: SafetyPolicy(homeDirectory: root, darwinUserCacheDirectory: nil, darwinUserTempDirectory: nil))
+        let entries = scanner.scan(directory: root)
+
+        #expect(entries.count == 2)
+        #expect(entries[0].name == "BigDir")
+        #expect(entries[0].canDrillDown == true)
+        #expect(entries[1].name == "SmallFile.txt")
+        #expect(entries[1].canDrillDown == false)
+    }
 }

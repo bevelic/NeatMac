@@ -80,40 +80,53 @@ public struct SystemJunkScanner: Sendable {
         runningBundleIDs: Set<String> = [],
         exclusions: ExclusionStore? = nil
     ) -> JunkCategoryGroup {
-        let logsDir = homeDirectory
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Logs", isDirectory: true)
+        let library = homeDirectory.appendingPathComponent("Library", isDirectory: true)
+        let logRoots: [(URL, String)] = [
+            (library.appendingPathComponent("Logs", isDirectory: true), "用户日志"),
+            (library.appendingPathComponent("Logs/DiagnosticReports", isDirectory: true), "崩溃诊断日志"),
+            (library.appendingPathComponent("Application Support/CrashReporter", isDirectory: true), "崩溃报告")
+        ]
 
-        let (children, denied) = listDirectory(logsDir)
         var items: [JunkItem] = []
+        var anyDenied = false
+        var seenPaths = Set<String>()
 
-        for child in children {
-            let name = child.lastPathComponent
-            let check = safetyPolicy.canAutomaticallyDelete(
-                child,
-                exclusions: exclusions,
-                runningBundleIDs: runningBundleIDs
-            )
-            guard check.allowed else { continue }
+        for (dir, label) in logRoots {
+            let (children, denied) = listDirectory(dir)
+            if denied { anyDenied = true }
 
-            let size = FileSizeCalculator.size(of: child)
-            guard size > 0 else { continue }
+            for child in children {
+                let standardizedPath = child.standardizedFileURL.path
+                guard seenPaths.insert(standardizedPath).inserted else { continue }
+                let name = child.lastPathComponent
+                if name.lowercased() == "diagnosticreports" { continue }
 
-            items.append(
-                JunkItem(
-                    url: child,
-                    name: name,
-                    detail: "用户日志",
-                    size: size,
-                    category: .userLogs
+                let check = safetyPolicy.canAutomaticallyDelete(
+                    child,
+                    exclusions: exclusions,
+                    runningBundleIDs: runningBundleIDs
                 )
-            )
+                guard check.allowed else { continue }
+
+                let size = FileSizeCalculator.size(of: child)
+                guard size > 0 else { continue }
+
+                items.append(
+                    JunkItem(
+                        url: child,
+                        name: name,
+                        detail: label,
+                        size: size,
+                        category: .userLogs
+                    )
+                )
+            }
         }
 
         return JunkCategoryGroup(
             category: .userLogs,
             items: items.sorted { $0.size > $1.size },
-            permissionDenied: denied
+            permissionDenied: anyDenied
         )
     }
 

@@ -11,6 +11,8 @@ enum NeatTheme {
     static let brandAmber = Color(red: 0.95, green: 0.60, blue: 0.12)
     static let brandCoral = Color(red: 0.92, green: 0.26, blue: 0.28)
     static let brandRose = Color(red: 0.94, green: 0.28, blue: 0.48)
+    static let brandBlue = Color(red: 0.16, green: 0.50, blue: 0.98)
+    static let brandTeal = Color(red: 0.08, green: 0.66, blue: 0.74)
 
     static let brandGradient = LinearGradient(
         colors: [brandIndigo, brandCyan],
@@ -32,17 +34,23 @@ enum NeatTheme {
 
     static func accent(for section: SidebarSection) -> Color {
         switch section {
+        case .overview: return brandBlue
         case .uninstaller: return brandIndigo
         case .dragDrop: return brandCyan
         case .leftovers: return brandViolet
         case .systemJunk: return brandEmerald
+        case .developerCleaner: return Color(red: 0.38, green: 0.34, blue: 0.94)
         case .largeFiles: return brandRose
+        case .spaceExplorer: return brandTeal
+        case .duplicates: return Color(red: 0.66, green: 0.34, blue: 0.94)
         case .exclusions: return brandAmber
         }
     }
 
     static func gradient(for section: SidebarSection) -> LinearGradient {
         switch section {
+        case .overview:
+            return LinearGradient(colors: [brandBlue, brandCyan], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .uninstaller:
             return LinearGradient(colors: [brandIndigo, Color(red: 0.22, green: 0.52, blue: 0.98)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .dragDrop:
@@ -51,8 +59,14 @@ enum NeatTheme {
             return LinearGradient(colors: [brandViolet, brandIndigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .systemJunk:
             return LinearGradient(colors: [brandEmerald, brandCyan], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .developerCleaner:
+            return LinearGradient(colors: [Color(red: 0.38, green: 0.34, blue: 0.94), brandCyan], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .largeFiles:
             return LinearGradient(colors: [brandRose, Color(red: 0.97, green: 0.48, blue: 0.22)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .spaceExplorer:
+            return LinearGradient(colors: [brandTeal, brandEmerald], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .duplicates:
+            return LinearGradient(colors: [Color(red: 0.66, green: 0.34, blue: 0.94), brandRose], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .exclusions:
             return LinearGradient(colors: [brandAmber, Color(red: 0.94, green: 0.45, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
@@ -91,6 +105,18 @@ enum NeatTheme {
         case .image: return brandCyan
         case .audio: return brandViolet
         case .other: return brandEmerald
+        }
+    }
+
+    static func color(for category: DevJunkCategory) -> Color {
+        switch category {
+        case .xcode: return brandBlue
+        case .homebrew: return brandAmber
+        case .nodeCaches: return brandEmerald
+        case .devToolCaches: return brandIndigo
+        case .aiAndDocker: return brandCyan
+        case .rustTargets: return brandRose
+        case .nodeModules: return brandViolet
         }
     }
 

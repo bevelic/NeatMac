@@ -354,7 +354,7 @@ struct AppReportDetailView: View {
 
                                 Text("·").foregroundStyle(.quaternary)
 
-                                Button("全不选") {
+                                Button("清空") {
                                     withAnimation(NeatTheme.snappySpring) {
                                         selectedIDs.removeAll()
                                     }

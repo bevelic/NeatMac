@@ -126,6 +126,31 @@ struct SystemJunkView: View {
 
                 Spacer()
 
+                if !state.junkGroups.flatMap(\.items).isEmpty {
+                    HStack(spacing: 8) {
+                        Button("全选") {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.selectedJunkIDs = Set(state.junkGroups.flatMap(\.items).map(\.id))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(NeatTheme.brandEmerald)
+
+                        Text("·").foregroundStyle(.quaternary)
+
+                        Button("清空") {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.selectedJunkIDs.removeAll()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+
                 HStack(spacing: 5) {
                     Text("已选 \(state.selectedJunkIDs.count) 项")
                         .foregroundStyle(.secondary)

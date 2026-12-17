@@ -37,11 +37,14 @@ public struct AppDiscoveryService: Sendable {
         return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Discovers all installed apps including system apps, used as reference inventory for orphan detection.
+    /// Discovers all installed apps including system apps and Input Methods,
+    /// used as reference inventory for orphan detection.
     public func discoverAllKnownAppInventory(runningBundleIDs: Set<String> = []) -> [InstalledApp] {
         let inventoryDirs: [URL] = searchDirectories + [
             URL(fileURLWithPath: "/System/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Library/CoreServices", isDirectory: true)
+            URL(fileURLWithPath: "/System/Library/CoreServices", isDirectory: true),
+            URL(fileURLWithPath: "/Library/Input Methods", isDirectory: true),
+            safetyPolicy.homeDirectory.appendingPathComponent("Library/Input Methods", isDirectory: true)
         ]
         var found: [InstalledApp] = []
         var seenPaths = Set<String>()
@@ -89,6 +92,41 @@ public struct AppDiscoveryService: Sendable {
             }
         }
         return ids
+    }
+
+    /// Collects names of standalone bundled helper executables inside `Contents/MacOS` and `Contents/Resources`
+    /// (e.g., `wallpaper-wgpu` inside `WaifuX.app/Contents/Resources/Resources/wallpaper-wgpu`)
+    /// so their runtime caches are not falsely flagged as orphans while the host app is installed.
+    public func embeddedHelperExecutableNames(in appURL: URL) -> Set<String> {
+        let fm = FileManager.default
+        let contents = appURL.appendingPathComponent("Contents", isDirectory: true)
+        let candidateDirs = [
+            contents.appendingPathComponent("MacOS", isDirectory: true),
+            contents.appendingPathComponent("Resources", isDirectory: true),
+            contents.appendingPathComponent("Resources/Resources", isDirectory: true),
+            contents.appendingPathComponent("Helpers", isDirectory: true)
+        ]
+
+        var names = Set<String>()
+        for dir in candidateDirs {
+            guard let children = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.isRegularFileKey, .isExecutableKey],
+                options: [.skipsHiddenFiles]
+            ) else {
+                continue
+            }
+            for child in children {
+                guard child.pathExtension.isEmpty else { continue }
+                let vals = try? child.resourceValues(forKeys: [.isRegularFileKey, .isExecutableKey])
+                guard vals?.isRegularFile == true, vals?.isExecutable == true else { continue }
+                let name = child.lastPathComponent.lowercased()
+                if name.count >= 5 {
+                    names.insert(name)
+                }
+            }
+        }
+        return names
     }
 
     /// Inspects a single `.app` bundle (used for Drag & Drop uninstall or refreshing a single app).

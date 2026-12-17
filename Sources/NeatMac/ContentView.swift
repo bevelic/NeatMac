@@ -146,22 +146,36 @@ struct ContentView: View {
             .padding(.top, 38)
             .padding(.bottom, 20)
 
-            // Navigation items
-            VStack(spacing: 4) {
-                ForEach(SidebarSection.allCases) { section in
-                    SidebarItemButton(
-                        section: section,
-                        isSelected: state.selectedSection == section,
-                        badgeText: sidebarBadge(for: section),
-                        namespace: sidebarNS
-                    ) {
-                        withAnimation(NeatTheme.snappySpring) {
-                            state.selectedSection = section
+            // Grouped Navigation items
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(SidebarSection.Group.allCases) { group in
+                        VStack(alignment: .leading, spacing: 3) {
+                            if group != .maintenance {
+                                Text(group.rawValue)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.bottom, 2)
+                            }
+                            ForEach(group.sections) { section in
+                                SidebarItemButton(
+                                    section: section,
+                                    isSelected: state.selectedSection == section,
+                                    badgeText: sidebarBadge(for: section),
+                                    namespace: sidebarNS
+                                ) {
+                                    withAnimation(NeatTheme.snappySpring) {
+                                        state.selectedSection = section
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 10)
 
             Spacer()
 
@@ -283,6 +297,8 @@ struct ContentView: View {
 
     private func sidebarBadge(for section: SidebarSection) -> String? {
         switch section {
+        case .overview:
+            return nil
         case .uninstaller:
             return state.installedApps.isEmpty ? nil : "\(state.installedApps.count)"
         case .dragDrop:
@@ -293,9 +309,17 @@ struct ContentView: View {
         case .systemJunk:
             guard state.hasScannedJunk, state.totalJunkSize > 0 else { return nil }
             return ByteFormat.string(from: state.totalJunkSize)
+        case .developerCleaner:
+            guard state.hasScannedDevJunk, state.totalDevJunkSize > 0 else { return nil }
+            return ByteFormat.string(from: state.totalDevJunkSize)
         case .largeFiles:
             guard state.hasScannedLargeFiles, state.totalLargeFileSize > 0 else { return nil }
             return ByteFormat.string(from: state.totalLargeFileSize)
+        case .spaceExplorer:
+            return nil
+        case .duplicates:
+            guard state.hasScannedDuplicates, state.totalDuplicateReclaimableSize > 0 else { return nil }
+            return ByteFormat.string(from: state.totalDuplicateReclaimableSize)
         case .exclusions:
             return state.exclusionEntries.isEmpty ? nil : "\(state.exclusionEntries.count)"
         }
@@ -354,6 +378,8 @@ struct ContentView: View {
     @ViewBuilder
     private var detailContent: some View {
         switch state.selectedSection {
+        case .overview:
+            OverviewView(state: state)
         case .uninstaller:
             AppUninstallerView(state: state)
         case .dragDrop:
@@ -362,8 +388,14 @@ struct ContentView: View {
             LeftoverCleanerView(state: state)
         case .systemJunk:
             SystemJunkView(state: state)
+        case .developerCleaner:
+            DeveloperCleanerView(state: state)
         case .largeFiles:
             LargeFilesView(state: state)
+        case .spaceExplorer:
+            SpaceExplorerView(state: state)
+        case .duplicates:
+            DuplicateFilesView(state: state)
         case .exclusions:
             ExclusionListView(state: state)
         }

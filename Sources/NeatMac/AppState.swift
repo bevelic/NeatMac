@@ -4,23 +4,49 @@ import NeatMacCore
 import Observation
 
 public enum SidebarSection: String, CaseIterable, Identifiable {
+    case overview = "概览"
     case uninstaller = "应用卸载"
     case dragDrop = "拖拽卸载"
     case leftovers = "残留清理"
     case systemJunk = "系统垃圾"
+    case developerCleaner = "开发清理"
     case largeFiles = "大文件清理"
+    case spaceExplorer = "空间分析"
+    case duplicates = "重复文件"
     case exclusions = "排除列表"
 
     public var id: String { rawValue }
 
     public var systemImage: String {
         switch self {
+        case .overview: return "gauge.with.dots.needle.33percent"
         case .uninstaller: return "square.stack.3d.up.slash"
         case .dragDrop: return "arrow.down.app"
         case .leftovers: return "doc.badge.ellipsis"
         case .systemJunk: return "sparkles"
+        case .developerCleaner: return "hammer.fill"
         case .largeFiles: return "externaldrive.fill"
+        case .spaceExplorer: return "chart.bar.doc.horizontal.fill"
+        case .duplicates: return "doc.on.doc.fill"
         case .exclusions: return "shield.lefthalf.filled"
+        }
+    }
+
+    public enum Group: String, CaseIterable, Identifiable {
+        case maintenance = "概览"
+        case apps = "应用程序"
+        case cleanup = "空间清理"
+        case tools = "实用工具"
+
+        public var id: String { rawValue }
+
+        public var sections: [SidebarSection] {
+            switch self {
+            case .maintenance: return [.overview]
+            case .apps: return [.uninstaller, .dragDrop, .leftovers]
+            case .cleanup: return [.systemJunk, .developerCleaner, .largeFiles]
+            case .tools: return [.spaceExplorer, .duplicates, .exclusions]
+            }
         }
     }
 }
@@ -66,7 +92,11 @@ public final class AppState {
     public let associationScanner: AppAssociationScanner
     public let leftoverScanner: LeftoverScanner
     public let junkScanner: SystemJunkScanner
+    public let developerScanner: DeveloperCleanerScanner
     public let largeFileScanner: LargeFileScanner
+    public let duplicateScanner: DuplicateFileScanner
+    public let spaceExplorerScanner: SpaceExplorerScanner
+    public let metricsService = SystemMetricsService()
     public let deletionEngine: DeletionEngine
     public let runningAppController = RunningAppController()
     public let trashMonitor: TrashAppMonitor
@@ -143,6 +173,31 @@ public final class AppState {
     public var selectedLargeFileIDs: Set<String> = []
     private var largeFileScanCancelBox: ScanCancelFlag?
 
+    // Developer Cleaner state
+    public var devJunkGroups: [DevJunkCategoryGroup] = []
+    public var isScanningDevJunk = false
+    public var hasScannedDevJunk = false
+    public var selectedDevJunkIDs: Set<String> = []
+
+    // Duplicate Files state
+    public var duplicateGroups: [DuplicateFileGroup] = []
+    public var isScanningDuplicates = false
+    public var hasScannedDuplicates = false
+    public var duplicateScanProgress: DuplicateScanProgress?
+    public var duplicateRootURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
+    public var duplicateMinSize: DuplicateMinSize = .mb1
+    public var selectedDuplicateIDs: Set<String> = []
+    private var duplicateScanCancelBox: ScanCancelFlag?
+
+    // Space Explorer state
+    public var spaceExplorerCurrentURL: URL = FileManager.default.homeDirectoryForCurrentUser
+    public var spaceExplorerEntries: [SpaceExplorerEntry] = []
+    public var isScanningSpace = false
+    public var hasScannedSpace = false
+
+    // Overview Metrics state
+    public var systemMetrics: SystemMetricsSnapshot?
+
     // Exclusions state
     public var exclusionEntries: [ExclusionEntry] = []
 
@@ -159,7 +214,10 @@ public final class AppState {
         self.associationScanner = AppAssociationScanner(safetyPolicy: policy)
         self.leftoverScanner = LeftoverScanner(safetyPolicy: policy)
         self.junkScanner = SystemJunkScanner(safetyPolicy: policy)
+        self.developerScanner = DeveloperCleanerScanner(safetyPolicy: policy)
         self.largeFileScanner = LargeFileScanner(safetyPolicy: policy)
+        self.duplicateScanner = DuplicateFileScanner(safetyPolicy: policy)
+        self.spaceExplorerScanner = SpaceExplorerScanner(safetyPolicy: policy)
         self.deletionEngine = DeletionEngine(safetyPolicy: policy)
         self.trashMonitor = TrashAppMonitor(safetyPolicy: policy, exclusions: exclusionStore)
         self.exclusionEntries = exclusionStore.allEntries()
@@ -267,6 +325,29 @@ public final class AppState {
         if !largeFiles.isEmpty {
             largeFiles.removeAll { removedPaths.contains($0.url.standardizedFileURL.path) }
         }
+
+        // 6. Developer junk
+        selectedDevJunkIDs.subtract(removedPaths)
+        if !devJunkGroups.isEmpty {
+            devJunkGroups = devJunkGroups.map { group in
+                let remaining = group.items.filter { !removedPaths.contains($0.url.standardizedFileURL.path) }
+                return DevJunkCategoryGroup(category: group.category, items: remaining)
+            }
+        }
+
+        // 7. Duplicates
+        selectedDuplicateIDs.subtract(removedPaths)
+        if !duplicateGroups.isEmpty {
+            duplicateGroups = duplicateGroups.compactMap { group in
+                let remaining = group.items.filter { !removedPaths.contains($0.url.standardizedFileURL.path) }
+                return remaining.count >= 2 ? DuplicateFileGroup(hash: group.id, fileSize: group.fileSize, items: remaining) : nil
+            }
+        }
+
+        // 8. Space explorer
+        if !spaceExplorerEntries.isEmpty {
+            spaceExplorerEntries.removeAll { removedPaths.contains($0.url.standardizedFileURL.path) }
+        }
     }
 
     // MARK: - Computed
@@ -328,6 +409,28 @@ public final class AppState {
     public var selectedLargeFileSize: Int64 {
         largeFiles
             .filter { selectedLargeFileIDs.contains($0.id) }
+            .reduce(0) { $0 + $1.size }
+    }
+
+    public var totalDevJunkSize: Int64 {
+        devJunkGroups.reduce(0) { $0 + $1.totalSize }
+    }
+
+    public var selectedDevJunkSize: Int64 {
+        devJunkGroups
+            .flatMap(\.items)
+            .filter { selectedDevJunkIDs.contains($0.id) }
+            .reduce(0) { $0 + $1.size }
+    }
+
+    public var totalDuplicateReclaimableSize: Int64 {
+        duplicateGroups.reduce(0) { $0 + $1.reclaimableBytes }
+    }
+
+    public var selectedDuplicateSize: Int64 {
+        duplicateGroups
+            .flatMap(\.items)
+            .filter { selectedDuplicateIDs.contains($0.id) }
             .reduce(0) { $0 + $1.size }
     }
 
@@ -534,7 +637,7 @@ public final class AppState {
         }.value
 
         leftoverGroups = groups
-        selectedLeftoverIDs = [] // Conservative default: let user check items explicitly
+        selectedLeftoverIDs = Set(groups.flatMap(\.items).map(\.id))
         hasScannedLeftovers = true
         isScanningLeftovers = false
     }
@@ -655,6 +758,143 @@ public final class AppState {
             totalBytes: items.reduce(0) { $0 + $1.size },
             requiresConfirmationEvenForTrash: false
         ) { _ in }
+    }
+
+    // MARK: - Developer Cleaner
+
+    public func scanDeveloperJunk() async {
+        guard !isScanningDevJunk else { return }
+        isScanningDevJunk = true
+        let scanner = developerScanner
+        let exclusions = exclusionStore
+
+        let groups = await Task.detached(priority: .userInitiated) {
+            scanner.scanAll(exclusions: exclusions)
+        }.value
+
+        devJunkGroups = groups
+        // Pre-select safe caches; leave project rustTargets & nodeModules unchecked by default
+        selectedDevJunkIDs = Set(
+            groups
+                .filter { $0.category != .rustTargets && $0.category != .nodeModules }
+                .flatMap(\.items)
+                .map(\.id)
+        )
+        hasScannedDevJunk = true
+        isScanningDevJunk = false
+    }
+
+    public func requestCleanDeveloperJunk() {
+        let items = devJunkGroups.flatMap(\.items).filter { selectedDevJunkIDs.contains($0.id) }
+        guard !items.isEmpty else { return }
+
+        requestDeletion(
+            targets: items.map { DeletionTarget(url: $0.url, knownSize: $0.size) },
+            mode: deletionMode,
+            title: "确认清理开发垃圾",
+            totalBytes: items.reduce(0) { $0 + $1.size },
+            requiresConfirmationEvenForTrash: false
+        ) { _ in }
+    }
+
+    // MARK: - Duplicate Files
+
+    public func scanDuplicates() async {
+        guard !isScanningDuplicates else { return }
+        isScanningDuplicates = true
+        let cancelFlag = ScanCancelFlag()
+        duplicateScanCancelBox = cancelFlag
+        duplicateScanProgress = DuplicateScanProgress(stageTitle: "正在扫描目录…", scannedCount: 0, groupCount: 0)
+
+        let scanner = duplicateScanner
+        let root = duplicateRootURL
+        let minBytes = duplicateMinSize.rawValue
+        let exclusions = exclusionStore
+        let progressHandler: @Sendable (DuplicateScanProgress) -> Void = { [weak self] p in
+            Task { @MainActor in
+                self?.duplicateScanProgress = p
+            }
+        }
+
+        let groups = await Task.detached(priority: .userInitiated) {
+            scanner.scan(
+                directory: root,
+                minimumBytes: minBytes,
+                exclusions: exclusions,
+                isCancelled: { cancelFlag.isCancelled },
+                onProgress: progressHandler
+            )
+        }.value
+
+        duplicateGroups = groups
+        selectedDuplicateIDs = []
+        hasScannedDuplicates = true
+        duplicateScanProgress = nil
+        duplicateScanCancelBox = nil
+        isScanningDuplicates = false
+    }
+
+    public func cancelDuplicateScan() {
+        duplicateScanCancelBox?.cancel()
+    }
+
+    public func smartSelectDuplicates(keepOldest: Bool) {
+        var ids = Set<String>()
+        for group in duplicateGroups where group.items.count > 1 {
+            let ordered = group.items.sorted {
+                keepOldest ? $0.modifiedDate < $1.modifiedDate : $0.modifiedDate > $1.modifiedDate
+            }
+            for duplicate in ordered.dropFirst() {
+                ids.insert(duplicate.id)
+            }
+        }
+        selectedDuplicateIDs = ids
+    }
+
+    public func requestCleanDuplicates() {
+        let items = duplicateGroups.flatMap(\.items).filter { selectedDuplicateIDs.contains($0.id) }
+        guard !items.isEmpty else { return }
+
+        requestDeletion(
+            targets: items.map { DeletionTarget(url: $0.url, knownSize: $0.size) },
+            mode: deletionMode,
+            title: "确认清理重复文件",
+            totalBytes: items.reduce(0) { $0 + $1.size },
+            requiresConfirmationEvenForTrash: false
+        ) { _ in }
+    }
+
+    // MARK: - Space Explorer & System Metrics
+
+    public func scanSpaceExplorer(directory: URL? = nil) async {
+        let target = (directory ?? spaceExplorerCurrentURL).standardizedFileURL
+        spaceExplorerCurrentURL = target
+        isScanningSpace = true
+        let scanner = spaceExplorerScanner
+
+        let entries = await Task.detached(priority: .userInitiated) {
+            scanner.scan(directory: target, includeHidden: false)
+        }.value
+
+        if spaceExplorerCurrentURL == target {
+            spaceExplorerEntries = entries
+            hasScannedSpace = true
+        }
+        isScanningSpace = false
+    }
+
+    public func requestDeleteSpaceEntry(_ entry: SpaceExplorerEntry) {
+        requestDeletion(
+            targets: [DeletionTarget(url: entry.url, knownSize: entry.size)],
+            mode: deletionMode,
+            title: "确认删除「\(entry.name)」",
+            totalBytes: entry.size,
+            requiresConfirmationEvenForTrash: false
+        ) { _ in }
+    }
+
+    public func refreshSystemMetrics() {
+        systemMetrics = metricsService.captureSnapshot()
     }
 
     // MARK: - Auto Update Checker

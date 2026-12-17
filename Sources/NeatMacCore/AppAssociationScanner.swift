@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 public struct AppAssociationScanner: Sendable {
     public let homeDirectory: URL
@@ -49,16 +50,26 @@ public struct AppAssociationScanner: Sendable {
         // 2. Scan user-level Library directories (supporting 1-level vendor subfolders for Support/Caches/Logs)
         let userLocations: [(String, AssociatedFileCategory, Bool)] = [
             ("Application Support", .applicationSupport, true),
+            ("Application Support/CrashReporter", .logs, false),
+            ("Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments", .preferences, false),
             ("Caches", .caches, true),
+            ("Caches/org.sparkle-project.Sparkle", .caches, false),
+            ("Caches/SentryCrash", .caches, false),
+            ("Caches/com.crashlytics", .caches, false),
             ("Preferences", .preferences, false),
+            ("Preferences/ByHost", .preferences, false),
+            ("PreferencePanes", .preferences, false),
             ("Containers", .containers, false),
             ("Group Containers", .groupContainers, false),
             ("Saved Application State", .savedState, false),
             ("Logs", .logs, true),
+            ("Logs/DiagnosticReports", .logs, false),
             ("LaunchAgents", .launchAgents, false),
             ("HTTPStorages", .httpStorages, false),
             ("WebKit", .webKit, false),
-            ("Application Scripts", .applicationScripts, false)
+            ("Application Scripts", .applicationScripts, false),
+            ("Internet Plug-Ins", .applicationSupport, false),
+            ("Services", .applicationSupport, false)
         ]
 
         for (subpath, category, descendIntoVendorFolders) in userLocations {
@@ -91,14 +102,17 @@ public struct AppAssociationScanner: Sendable {
             }
         }
 
-        // 4. Scan system-level /Library directories (always manual action only)
+        // 4. Scan system-level /Library directories (always manual/admin action)
         let systemSubpaths: [(String, Bool)] = [
             ("LaunchAgents", false),
             ("LaunchDaemons", false),
             ("Application Support", true),
+            ("Application Support/CrashReporter", false),
             ("Preferences", false),
             ("Caches", true),
             ("Logs", true),
+            ("Logs/DiagnosticReports", false),
+            ("Internet Plug-Ins", false),
             ("PrivilegedHelperTools", false)
         ]
 
@@ -234,9 +248,23 @@ struct AppMatcher: Sendable {
     let executableName: String?
     let appPath: String
     let jetBrainsProduct: VendorProductRules.JetBrainsProduct?
+    let appGroupEntitlements: Set<String>
+    let extraIncludeTerms: [String]
+    let extraExcludeTerms: [String]
 
     private static let genericNames: Set<String> = [
         "app", "helper", "launcher", "agent", "daemon", "applet", "main", "mac", "macos", "client", "desktop"
+    ]
+
+    /// Per-app matching overrides inspired by PureMac's Conditions database.
+    private static let perAppOverrides: [String: (include: [String], exclude: [String])] = [
+        "us.zoom.xos": (["zoom"], []),
+        "com.microsoft.teams2": ([], ["office"]),
+        "com.robotsandpencils.xcodesapp": ([], ["com.apple.dt.xcode", "xcodecleaner"]),
+        "com.xcodesorg.xcodesapp": ([], ["com.apple.dt.xcode", "xcodecleaner"]),
+        "com.tinyspeck.slackmacgap": (["slack"], []),
+        "com.hnc.discord": (["discord"], []),
+        "com.microsoft.vscode": (["code", "vscode"], [])
     ]
 
     init(app: InstalledApp) {
@@ -251,6 +279,28 @@ struct AppMatcher: Sendable {
         self.executableName = app.executableName?.lowercased()
         self.appPath = app.url.standardizedFileURL.path.lowercased()
         self.jetBrainsProduct = VendorProductRules.jetBrainsProduct(forBundleID: app.bundleIdentifier)
+        self.appGroupEntitlements = Self.extractAppGroups(from: app.url)
+        let override = Self.perAppOverrides[self.bundleID]
+        self.extraIncludeTerms = override?.include ?? []
+        self.extraExcludeTerms = override?.exclude ?? []
+    }
+
+    /// Reads `com.apple.security.application-groups` from the app's code signature so Group Containers
+    /// with custom team-prefixed names are matched with 100% precision.
+    private static func extractAppGroups(from appURL: URL) -> Set<String> {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(appURL as CFURL, [], &staticCode) == errSecSuccess,
+              let code = staticCode else {
+            return []
+        }
+        var infoRef: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &infoRef) == errSecSuccess,
+              let info = infoRef as? [String: Any],
+              let entitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return []
+        }
+        return Set(groups.map { $0.lowercased() })
     }
 
     func shouldDescendIntoVendorFolder(name: String) -> Bool {
@@ -264,6 +314,20 @@ struct AppMatcher: Sendable {
     func matchesEntry(name: String, category: AssociatedFileCategory) -> Bool {
         let lower = name.lowercased()
         let stem = stripKnownSuffix(from: lower)
+
+        // Respect per-app exclude terms first
+        for excluded in extraExcludeTerms {
+            if lower.contains(excluded) {
+                return false
+            }
+        }
+
+        // 0. Exact App Group entitlement match (100% precision for Group Containers!)
+        if category == .groupContainers && !appGroupEntitlements.isEmpty {
+            if appGroupEntitlements.contains(lower) {
+                return true
+            }
+        }
 
         // 1. Exact or prefixed Bundle ID match (highest precision)
         if !bundleID.isEmpty {
@@ -319,7 +383,7 @@ struct AppMatcher: Sendable {
             $0.count >= 3 && !Self.genericNames.contains($0)
         }
 
-        for candidate in nameCandidates {
+        for candidate in nameCandidates + extraIncludeTerms {
             if lower == candidate || stem == candidate {
                 return true
             }
@@ -369,14 +433,24 @@ struct AppMatcher: Sendable {
     }
 
     private func stripKnownSuffix(from lower: String) -> String {
+        var result = lower
+        // Strip ByHost hardware UUID suffix: e.g. `com.foo.bar.A1B2C3D4-....plist`
+        if let range = result.range(of: #"\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.plist$"#, options: .regularExpression) {
+            result.removeSubrange(range)
+        }
+        // Strip SharedFileList `.sfl2` / `.sfl3` / `.sfl4` etc.
+        if let range = result.range(of: #"\.sfl\d*$"#, options: .regularExpression) {
+            result.removeSubrange(range)
+        }
         let suffixes = [
             ".lssharedfilelist.plist",
             ".plist",
             ".savedstate",
             ".binarycookies",
-            ".log"
+            ".log",
+            ".ips",
+            ".crash"
         ]
-        var result = lower
         for suffix in suffixes where result.hasSuffix(suffix) {
             result = String(result.dropLast(suffix.count))
         }
