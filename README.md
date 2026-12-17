@@ -1,5 +1,8 @@
 # NeatMac
 
+[![CI](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml/badge.svg)](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml)
+[![Release](https://github.com/lvshp/NeatMac/actions/workflows/release.yml/badge.svg)](https://github.com/lvshp/NeatMac/releases)
+
 原生 macOS 清理与卸载工具（SwiftUI + AppKit），轻量、快速、安全。
 
 ## 核心功能
@@ -37,6 +40,18 @@ open build/NeatMac.app
 ```
 
 也可以直接用 Xcode 打开 `Package.swift` 进行开发和调试。
+
+## 自动化打包与发布（GitHub Actions）
+
+- **CI**：每次推送到 `main` 或发起 Pull Request 时，自动在 `macos-15` 运行 `swift test` 与构建打包验证。
+- **自动发布 Release**：推送以 `v` 开头的版本标签（或在 GitHub Actions 页面手动触发 `Release` 工作流）即可自动编译 arm64 版本、生成 `.dmg` / `.zip` 与 `SHA-256` 校验文件并发布到 Releases：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+> 首次打开 GitHub Releases 下载的未公证安装包时，如 macOS 提示无法验证开发者，可运行 `xattr -cr /Applications/NeatMac.app` 或在「系统设置 → 隐私与安全性」中允许打开。
 
 ## 开源协议
 

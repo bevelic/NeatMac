@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Package & Release (macOS arm64)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Update Info.plist version
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.version.outputs.version }}" Resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Resources/Info.plist
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build NeatMac.app
+        run: ./scripts/build_app.sh release
+
+      - name: Create DMG and ZIP artifacts
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          mkdir -p dist dmg_stage
+
+          # 1. ZIP archive
+          ZIP_NAME="NeatMac-${TAG}-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "build/NeatMac.app" "dist/${ZIP_NAME}"
+
+          # 2. DMG installer with Applications symlink
+          DMG_NAME="NeatMac-${TAG}-arm64.dmg"
+          cp -R "build/NeatMac.app" "dmg_stage/NeatMac.app"
+          ln -s /Applications "dmg_stage/Applications"
+          hdiutil create \
+            -volname "NeatMac ${TAG}" \
+            -srcfolder "dmg_stage" \
+            -ov -format UDZO \
+            "dist/${DMG_NAME}"
+
+          # 3. SHA-256 checksums
+          (cd dist && shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > "NeatMac-${TAG}-arm64.sha256.txt")
+          ls -lh dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --title "NeatMac ${TAG}" \
+              --generate-notes
+          fi
