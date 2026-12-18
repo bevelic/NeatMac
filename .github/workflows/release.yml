@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve release version
         id: version
@@ -74,10 +76,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.version.outputs.tag }}"
+          TAG_NOTES="$(git tag -l --format='%(contents)' "${TAG}")"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist/* --clobber
+            if [[ -n "$TAG_NOTES" ]]; then
+              gh release edit "${TAG}" --notes "${TAG_NOTES}"
+            fi
           else
-            gh release create "${TAG}" dist/* \
-              --title "NeatMac ${TAG}" \
-              --generate-notes
+            if [[ -n "$TAG_NOTES" ]]; then
+              gh release create "${TAG}" dist/* \
+                --title "NeatMac ${TAG}" \
+                --notes "${TAG_NOTES}"
+            else
+              gh release create "${TAG}" dist/* \
+                --title "NeatMac ${TAG}" \
+                --generate-notes
+            fi
           fi
