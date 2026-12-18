@@ -252,4 +252,187 @@ struct PhotoCleanerTests {
         #expect(blurryScore < 10)
         #expect(sharpScore > blurryScore * 100)
     }
+
+    @Test("PhotoVisionLLMClient supports MiniMax Anthropic thinking responses, 8192 max_tokens, and base URL normalization")
+    func testMiniMaxAnthropicCompatibility() throws {
+        let client = PhotoVisionLLMClient()
+        let payload = PhotoImagePayload(
+            photoID: "p1",
+            index: 1,
+            filename: "IMG_1.JPG",
+            captureTimeText: "2026-12-18 10:00:00",
+            resolutionText: "4032 × 3024",
+            isFavorite: false,
+            jpegData: Data([0xFF, 0xD8, 0xFF, 0xD9])
+        )
+
+        // Base URL without /v1 should normalize to /v1/messages, use max_tokens = 8192, and include output_config.effort
+        let miniMaxShort = PhotoAIProfile(
+            name: "MiniMax",
+            apiProtocol: .anthropic,
+            baseURL: "https://api.minimax.cn/anthropic",
+            model: "MiniMax-M4",
+            thinkingEffort: .low
+        )
+        let req = try client.buildVisionRequest(payloads: [payload], profile: miniMaxShort, apiKey: "mm-key")
+        #expect(req.url?.absoluteString == "https://api.minimax.cn/anthropic/v1/messages")
+        let bodyDict = try JSONSerialization.jsonObject(with: try #require(req.httpBody)) as? [String: Any]
+        #expect(bodyDict?["max_tokens"] as? Int == 8192)
+        let outputConfig = bodyDict?["output_config"] as? [String: Any]
+        #expect(outputConfig?["effort"] as? String == "low")
+
+        // OpenAI, Gemini, and Ollama thinking effort payload mapping
+        let oaiReq = try client.buildVisionRequest(
+            payloads: [payload],
+            profile: PhotoAIProfile(name: "OAI", apiProtocol: .openAICompatible, baseURL: "https://api.openai.com/v1", model: "o4-mini", thinkingEffort: .medium),
+            apiKey: "sk-1"
+        )
+        let oaiBody = try JSONSerialization.jsonObject(with: try #require(oaiReq.httpBody)) as? [String: Any]
+        #expect(oaiBody?["reasoning_effort"] as? String == "medium")
+
+        let gemReq = try client.buildVisionRequest(
+            payloads: [payload],
+            profile: PhotoAIProfile(name: "Gem", apiProtocol: .gemini, baseURL: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash", thinkingEffort: .high),
+            apiKey: "gm-1"
+        )
+        let gemBody = try JSONSerialization.jsonObject(with: try #require(gemReq.httpBody)) as? [String: Any]
+        let gemGenCfg = gemBody?["generationConfig"] as? [String: Any]
+        let gemThinkCfg = gemGenCfg?["thinkingConfig"] as? [String: Any]
+        #expect(gemThinkCfg?["thinkingBudget"] as? Int == 4096)
+
+        let ollamaReq = try client.buildVisionRequest(
+            payloads: [payload],
+            profile: PhotoAIProfile(name: "Ollama", apiProtocol: .ollamaNative, baseURL: "http://127.0.0.1:11434", model: "qwen3-vl", thinkingEffort: .low),
+            apiKey: ""
+        )
+        let ollamaBody = try JSONSerialization.jsonObject(with: try #require(ollamaReq.httpBody)) as? [String: Any]
+        #expect(ollamaBody?["think"] as? Bool == true)
+
+        // DashScope (Qwen) -> enable_thinking + thinking_budget
+        let qwenReq = try client.buildVisionRequest(
+            payloads: [payload],
+            profile: PhotoAIProfile(name: "Qwen", apiProtocol: .openAICompatible, baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-vl-plus", thinkingEffort: .medium),
+            apiKey: "ds-1"
+        )
+        let qwenBody = try JSONSerialization.jsonObject(with: try #require(qwenReq.httpBody)) as? [String: Any]
+        #expect(qwenBody?["enable_thinking"] as? Bool == true)
+        #expect(qwenBody?["thinking_budget"] as? Int == 2048)
+
+        // Zhipu GLM -> thinking: { type: disabled }
+        let zhipuReq = try client.buildVisionRequest(
+            payloads: [payload],
+            profile: VisionProviderPreset.zhipuGLM.makeProfile(),
+            apiKey: "zp-1"
+        )
+        let zhipuBody = try JSONSerialization.jsonObject(with: try #require(zhipuReq.httpBody)) as? [String: Any]
+        let zhipuThink = zhipuBody?["thinking"] as? [String: Any]
+        #expect(zhipuThink?["type"] as? String == "disabled")
+
+        // OpenRouter -> reasoning: { effort: low }
+        let orReq = try client.buildVisionRequest(
+            payloads: [payload],
+            profile: VisionProviderPreset.openRouter.makeProfile(),
+            apiKey: "or-1"
+        )
+        let orBody = try JSONSerialization.jsonObject(with: try #require(orReq.httpBody)) as? [String: Any]
+        let orReasoning = orBody?["reasoning"] as? [String: Any]
+        #expect(orReasoning?["effort"] as? String == "low")
+
+        // Thinking + text blocks should extract only the text block
+        let thinkingAndText = Data(#"""
+        {
+          "content": [
+            { "type": "thinking", "thinking": "Let me compare the eyes..." },
+            { "type": "text", "text": "{\"best_index\":1,\"reason\":\"清晰自然\",\"scores\":[{\"index\":1,\"score\":90,\"note\":\"好\",\"issues\":[]}]}" }
+          ],
+          "stop_reason": "end_turn"
+        }
+        """#.utf8)
+        let extracted = try client.extractAssistantText(from: thinkingAndText, apiProtocol: .anthropic)
+        #expect(extracted.contains("\"best_index\":1"))
+
+        // Truncated thinking-only response should surface clear max_tokens diagnostic
+        let thinkingOnly = Data(#"""
+        {
+          "content": [{ "type": "thinking", "thinking": "Still thinking..." }],
+          "stop_reason": "max_tokens"
+        }
+        """#.utf8)
+        do {
+            _ = try client.extractAssistantText(from: thinkingOnly, apiProtocol: .anthropic)
+            Issue.record("Expected invalidResponseFormat for thinking-only truncated response")
+        } catch {
+            #expect(error.localizedDescription.contains("max_tokens"))
+        }
+
+        // MiniMax base_resp error envelope with HTTP 200 should surface status_msg
+        let baseRespErr = Data(#"{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}"#.utf8)
+        do {
+            _ = try client.extractAssistantText(from: baseRespErr, apiProtocol: .anthropic)
+            Issue.record("Expected invalidResponseFormat for MiniMax base_resp error")
+        } catch {
+            #expect(error.localizedDescription.contains("invalid api key"))
+        }
+    }
+
+    @Test("PhotoVisionLLMClient builds list-models requests and parses model lists across all protocols")
+    func testFetchModelListAcrossProtocols() throws {
+        let client = PhotoVisionLLMClient()
+
+        let oaiReq = try client.buildListModelsRequest(
+            profile: PhotoAIProfile(name: "OAI", apiProtocol: .openAICompatible, baseURL: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini"),
+            apiKey: "sk-1"
+        )
+        #expect(oaiReq.url?.absoluteString == "https://api.openai.com/v1/models")
+        #expect(oaiReq.value(forHTTPHeaderField: "Authorization") == "Bearer sk-1")
+
+        let anthReq = try client.buildListModelsRequest(
+            profile: PhotoAIProfile(name: "MM", apiProtocol: .anthropic, baseURL: "https://api.minimax.cn/anthropic/v1/messages", model: "MiniMax-M4"),
+            apiKey: "mm-1"
+        )
+        #expect(anthReq.url?.absoluteString == "https://api.minimax.cn/anthropic/v1/models")
+        #expect(anthReq.value(forHTTPHeaderField: "x-api-key") == "mm-1")
+
+        let gemReq = try client.buildListModelsRequest(
+            profile: VisionProviderPreset.geminiNative.makeProfile(),
+            apiKey: "gm-1"
+        )
+        #expect(gemReq.url?.absoluteString.contains("generativelanguage.googleapis.com/v1beta/models?key=gm-1") == true)
+
+        let ollamaReq = try client.buildListModelsRequest(
+            profile: VisionProviderPreset.ollamaLocal.makeProfile(),
+            apiKey: ""
+        )
+        #expect(ollamaReq.url?.absoluteString == "http://127.0.0.1:11434/api/tags")
+
+        let oaiModels = try client.parseModelListResponse(
+            from: Data(#"{"data":[{"id":"gpt-4o"},{"id":"gpt-4o-mini"}]}"#.utf8),
+            apiProtocol: .openAICompatible
+        )
+        #expect(oaiModels == ["gpt-4o", "gpt-4o-mini"])
+
+        let gemModels = try client.parseModelListResponse(
+            from: Data(#"{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/embedding-001","supportedGenerationMethods":["embedContent"]}]}"#.utf8),
+            apiProtocol: .gemini
+        )
+        #expect(gemModels == ["gemini-2.5-flash"])
+
+        let ollamaModels = try client.parseModelListResponse(
+            from: Data(#"{"models":[{"name":"qwen2.5vl:7b"},{"name":"llava:13b"}]}"#.utf8),
+            apiProtocol: .ollamaNative
+        )
+        #expect(ollamaModels == ["llava:13b", "qwen2.5vl:7b"])
+
+        // Provider detection, supported protocol filtering, and Base URL auto-sync
+        #expect(VisionProviderPreset.miniMax.rawValue == "MiniMax")
+        #expect(VisionProviderPreset.miniMax.supportedProtocols == [.anthropic, .openAICompatible])
+        #expect(VisionProviderPreset.miniMax.baseURL(for: .openAICompatible, currentURL: "https://api.minimax.cn/anthropic") == "https://api.minimax.cn/v1")
+        #expect(VisionProviderPreset.miniMax.baseURL(for: .anthropic, currentURL: "https://api.minimax.cn/v1") == "https://api.minimax.cn/anthropic")
+        #expect(VisionProviderPreset.qwenVL.baseURL(for: .anthropic) == "https://dashscope.aliyuncs.com/apps/anthropic")
+        #expect(VisionProviderPreset.zhipuGLM.baseURL(for: .anthropic) == "https://open.bigmodel.cn/api/anthropic")
+        #expect(VisionProviderPreset.openRouter.baseURL(for: .anthropic) == "https://openrouter.ai/api")
+        #expect(VisionProviderPreset.siliconFlow.baseURL(for: .anthropic) == "https://api.siliconflow.cn")
+        #expect(VisionProviderPreset.geminiNative.supportedProtocols == [.gemini, .openAICompatible])
+        #expect(VisionProviderPreset.ollamaLocal.supportedProtocols == [.ollamaNative, .openAICompatible])
+    }
 }

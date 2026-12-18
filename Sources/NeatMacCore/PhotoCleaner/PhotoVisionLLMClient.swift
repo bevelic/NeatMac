@@ -74,6 +74,132 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
         return cleaned.isEmpty ? "连接成功" : "连接成功（模型回复：\(cleaned.prefix(40))）"
     }
 
+    public func fetchAvailableModels(
+        profile: PhotoAIProfile,
+        apiKey: String
+    ) async throws -> [String] {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if profile.apiProtocol.requiresAPIKey && !profile.isLocalEndpoint && trimmedKey.isEmpty {
+            throw PhotoVisionLLMError.missingAPIKey(profile.name)
+        }
+
+        let request = try buildListModelsRequest(profile: profile, apiKey: trimmedKey)
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse,
+           (http.statusCode == 404 || http.statusCode == 405),
+           profile.baseURL.lowercased().contains("minimax") {
+            return ["MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash", "MiniMax-M3"]
+        }
+        try validateHTTPResponse(response: response, data: data)
+        return try parseModelListResponse(from: data, apiProtocol: profile.apiProtocol)
+    }
+
+    public func buildListModelsRequest(
+        profile: PhotoAIProfile,
+        apiKey: String
+    ) throws -> URLRequest {
+        let cleaned = profile.baseURL
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+        switch profile.apiProtocol {
+        case .openAICompatible:
+            let base = cleaned.hasSuffix("/chat/completions")
+                ? String(cleaned.dropLast("/chat/completions".count))
+                : cleaned
+            let url = try resolveEndpoint(baseURL: base, suffix: "/models")
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "GET"
+            if !apiKey.isEmpty {
+                req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            }
+            return req
+
+        case .anthropic:
+            let base = cleaned.hasSuffix("/messages")
+                ? String(cleaned.dropLast("/messages".count))
+                : cleaned
+            let fullString = base.hasSuffix("/v1") ? (base + "/models") : (base + "/v1/models")
+            guard let url = URL(string: fullString), url.scheme != nil, url.host != nil else {
+                throw PhotoVisionLLMError.invalidBaseURL(profile.baseURL)
+            }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "GET"
+            req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            return req
+
+        case .gemini:
+            let encodedKey = apiKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? apiKey
+            let urlString = "\(cleaned)/models?key=\(encodedKey)&pageSize=100"
+            guard let url = URL(string: urlString), url.scheme != nil, url.host != nil else {
+                throw PhotoVisionLLMError.invalidBaseURL(profile.baseURL)
+            }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "GET"
+            return req
+
+        case .ollamaNative:
+            var base = cleaned
+            for suffix in ["/api/chat", "/api/generate", "/api/tags"] {
+                if base.hasSuffix(suffix) {
+                    base = String(base.dropLast(suffix.count))
+                    break
+                }
+            }
+            let url = try resolveEndpoint(baseURL: base, suffix: "/api/tags")
+            var req = URLRequest(url: url, timeoutInterval: 15)
+            req.httpMethod = "GET"
+            return req
+        }
+    }
+
+    public func parseModelListResponse(from data: Data, apiProtocol: VisionAPIProtocol) throws -> [String] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PhotoVisionLLMError.invalidResponseFormat("模型列表响应不是有效的 JSON 对象")
+        }
+
+        if let errObj = root["error"] as? [String: Any],
+           let errMsg = errObj["message"] as? String, !errMsg.isEmpty {
+            throw PhotoVisionLLMError.invalidResponseFormat("获取模型列表失败：\(errMsg)")
+        }
+
+        var ids: [String] = []
+        switch apiProtocol {
+        case .openAICompatible, .anthropic:
+            if let dataList = root["data"] as? [[String: Any]] {
+                ids = dataList.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
+            } else if let modelList = root["models"] as? [[String: Any]] {
+                ids = modelList.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
+            }
+
+        case .gemini:
+            if let modelList = root["models"] as? [[String: Any]] {
+                ids = modelList.compactMap { item -> String? in
+                    if let methods = item["supportedGenerationMethods"] as? [String],
+                       !methods.contains("generateContent") {
+                        return nil
+                    }
+                    guard let rawName = item["name"] as? String else { return nil }
+                    return rawName.hasPrefix("models/") ? String(rawName.dropFirst("models/".count)) : rawName
+                }
+            }
+
+        case .ollamaNative:
+            if let modelList = root["models"] as? [[String: Any]] {
+                ids = modelList.compactMap { ($0["name"] as? String) ?? ($0["model"] as? String) }
+            }
+        }
+
+        let uniqueSorted = Array(Set(ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+
+        guard !uniqueSorted.isEmpty else {
+            throw PhotoVisionLLMError.invalidResponseFormat("服务端返回了空的模型列表")
+        }
+        return uniqueSorted
+    }
+
     public func evaluateGroup(
         payloads: [PhotoImagePayload],
         profile: PhotoAIProfile,
@@ -196,7 +322,7 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                 ])
             }
 
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": profile.model,
                 "temperature": 0.1,
                 "messages": [
@@ -206,11 +332,12 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                     ]
                 ]
             ]
+            Self.applyOpenAIThinkingEffort(profile.thinkingEffort, baseURL: profile.baseURL, to: &body)
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
 
         case .anthropic:
-            let url = try resolveEndpoint(baseURL: profile.baseURL, suffix: "/messages")
+            let url = try resolveAnthropicEndpoint(baseURL: profile.baseURL)
             var req = URLRequest(url: url, timeoutInterval: profile.timeoutSeconds)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -231,9 +358,11 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
             }
             contentBlocks.append(["type": "text", "text": prompt])
 
-            let body: [String: Any] = [
+            // Use 8192 max_tokens so reasoning/thinking models (e.g. MiniMax-M4, Claude extended thinking)
+            // have enough budget for both thinking blocks and the final JSON text block.
+            var body: [String: Any] = [
                 "model": profile.model,
-                "max_tokens": 1024,
+                "max_tokens": 8192,
                 "temperature": 0.1,
                 "messages": [
                     [
@@ -242,6 +371,7 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                     ]
                 ]
             ]
+            Self.applyAnthropicThinkingEffort(profile.thinkingEffort, baseURL: profile.baseURL, to: &body)
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
 
@@ -267,6 +397,13 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                 ])
             }
 
+            var generationConfig: [String: Any] = [
+                "temperature": 0.1,
+                "responseMimeType": "application/json"
+            ]
+            if let budget = profile.thinkingEffort.thinkingTokenBudget {
+                generationConfig["thinkingConfig"] = ["thinkingBudget": budget]
+            }
             let body: [String: Any] = [
                 "contents": [
                     [
@@ -274,10 +411,7 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                         "parts": parts
                     ]
                 ],
-                "generationConfig": [
-                    "temperature": 0.1,
-                    "responseMimeType": "application/json"
-                ]
+                "generationConfig": generationConfig
             ]
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
@@ -289,7 +423,7 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
             let images = payloads.map { $0.jpegData.base64EncodedString() }
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": profile.model,
                 "stream": false,
                 "format": "json",
@@ -304,6 +438,11 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                     ]
                 ]
             ]
+            if profile.thinkingEffort == .off {
+                body["think"] = false
+            } else if profile.thinkingEffort != .default {
+                body["think"] = true
+            }
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
         }
@@ -321,26 +460,32 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
             if !apiKey.isEmpty {
                 req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             }
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": profile.model,
-                "max_tokens": 16,
+                "max_tokens": 512,
                 "messages": [["role": "user", "content": pingPrompt]]
             ]
+            if profile.baseURL.lowercased().contains("minimax") {
+                body["output_config"] = ["effort": "low"]
+            }
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
 
         case .anthropic:
-            let url = try resolveEndpoint(baseURL: profile.baseURL, suffix: "/messages")
+            let url = try resolveAnthropicEndpoint(baseURL: profile.baseURL)
             var req = URLRequest(url: url, timeoutInterval: min(30, profile.timeoutSeconds))
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": profile.model,
-                "max_tokens": 16,
+                "max_tokens": 512,
                 "messages": [["role": "user", "content": pingPrompt]]
             ]
+            if profile.baseURL.lowercased().contains("minimax") {
+                body["output_config"] = ["effort": "low"]
+            }
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
 
@@ -375,6 +520,76 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
         }
     }
 
+    private static func applyOpenAIThinkingEffort(
+        _ effort: PhotoAIThinkingEffort,
+        baseURL: String,
+        to body: inout [String: Any]
+    ) {
+        guard effort != .default else { return }
+        let lower = baseURL.lowercased()
+
+        if lower.contains("dashscope") || lower.contains("siliconflow") {
+            if effort == .off {
+                body["enable_thinking"] = false
+            } else {
+                body["enable_thinking"] = true
+                if let budget = effort.thinkingTokenBudget {
+                    body["thinking_budget"] = budget
+                }
+            }
+        } else if lower.contains("bigmodel.cn") || lower.contains("z.ai") {
+            body["thinking"] = ["type": effort == .off ? "disabled" : "enabled"]
+        } else if lower.contains("openrouter.ai") {
+            if let orEffort = effort.openRouterEffort {
+                body["reasoning"] = ["effort": orEffort]
+            }
+        } else if let reasoningEffort = effort.openAIReasoningEffort {
+            body["reasoning_effort"] = reasoningEffort
+        }
+    }
+
+    private static func applyAnthropicThinkingEffort(
+        _ effort: PhotoAIThinkingEffort,
+        baseURL: String,
+        to body: inout [String: Any]
+    ) {
+        guard effort != .default else { return }
+        let isMiniMax = baseURL.lowercased().contains("minimax")
+
+        if effort == .off {
+            if isMiniMax {
+                // MiniMax-M4 does not allow disabling thinking completely; fall back to lowest effort.
+                body["output_config"] = ["effort": "low"]
+            } else {
+                body["thinking"] = ["type": "disabled"]
+            }
+            return
+        }
+
+        if isMiniMax {
+            body["output_config"] = ["effort": effort.rawValue]
+        } else {
+            let claudeEffort: String = (effort == .xhigh) ? "high" : effort.rawValue
+            body["output_config"] = ["effort": claudeEffort]
+        }
+    }
+
+    private func resolveAnthropicEndpoint(baseURL: String) throws -> URL {
+        let cleaned = baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let fullString: String
+        if cleaned.hasSuffix("/messages") {
+            fullString = cleaned
+        } else if cleaned.hasSuffix("/v1") {
+            fullString = cleaned + "/messages"
+        } else {
+            fullString = cleaned + "/v1/messages"
+        }
+        guard let url = URL(string: fullString), url.scheme != nil, url.host != nil else {
+            throw PhotoVisionLLMError.invalidBaseURL(baseURL)
+        }
+        return url
+    }
+
     private func resolveEndpoint(baseURL: String, suffix: String) throws -> URL {
         let cleaned = baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let fullString: String
@@ -405,17 +620,33 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
             throw PhotoVisionLLMError.invalidResponseFormat("响应不是有效的 JSON 对象")
         }
 
+        // Surface provider-level error envelopes returned with HTTP 200 (e.g. MiniMax base_resp or Anthropic error)
+        if let errObj = root["error"] as? [String: Any],
+           let errMsg = errObj["message"] as? String, !errMsg.isEmpty {
+            throw PhotoVisionLLMError.invalidResponseFormat("服务端返回错误：\(errMsg)")
+        }
+        if let baseResp = root["base_resp"] as? [String: Any],
+           let code = baseResp["status_code"] as? Int, code != 0 {
+            let msg = (baseResp["status_msg"] as? String) ?? "错误码 \(code)"
+            throw PhotoVisionLLMError.invalidResponseFormat("服务端返回错误（\(code)）：\(msg)")
+        }
+
         switch apiProtocol {
         case .openAICompatible:
             if let choices = root["choices"] as? [[String: Any]],
                let first = choices.first,
                let message = first["message"] as? [String: Any] {
-                if let text = message["content"] as? String {
+                if let text = message["content"] as? String,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     return text
                 }
                 if let parts = message["content"] as? [[String: Any]] {
                     let joined = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
-                    if !joined.isEmpty { return joined }
+                    if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return joined }
+                }
+                if let reasoning = message["reasoning_content"] as? String,
+                   !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    throw PhotoVisionLLMError.invalidResponseFormat("模型仅返回了思考过程（reasoning_content），未生成最终正文结果")
                 }
             }
             throw PhotoVisionLLMError.invalidResponseFormat("缺少 choices[0].message.content 字段")
@@ -423,10 +654,22 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
         case .anthropic:
             if let content = root["content"] as? [[String: Any]] {
                 let text = content.compactMap { block -> String? in
-                    guard (block["type"] as? String) == "text" else { return nil }
+                    let blockType = block["type"] as? String
+                    guard blockType == "text" || blockType == nil else { return nil }
                     return block["text"] as? String
                 }.joined(separator: "\n")
-                if !text.isEmpty { return text }
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return text
+                }
+
+                let blockTypes = content.compactMap { $0["type"] as? String }
+                if blockTypes.contains("thinking") {
+                    let stopReason = (root["stop_reason"] as? String) ?? ""
+                    if stopReason == "max_tokens" {
+                        throw PhotoVisionLLMError.invalidResponseFormat("模型思考过程已耗尽输出上限（stop_reason: max_tokens），未生成最终正文结果")
+                    }
+                    throw PhotoVisionLLMError.invalidResponseFormat("模型仅返回了思考块（\(blockTypes.joined(separator: ", "))），未输出 text 正文")
+                }
             }
             throw PhotoVisionLLMError.invalidResponseFormat("缺少 content[].text 字段")
 

@@ -14,12 +14,52 @@ struct PhotoAISettingsSheet: View {
     @State private var draftPrompt = PhotoAIProfile.defaultCustomPrompt
     @State private var draftConcurrency = 3
     @State private var draftTimeout: Double = 60
+    @State private var draftThinkingEffort: PhotoAIThinkingEffort = .default
 
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testSucceeded = false
+    @State private var availableModels: [String] = []
+    @State private var isFetchingModels = false
+    @State private var modelFetchHint: String?
+    @State private var modelFetchFailed = false
+    @State private var isLoadingDraft = false
+    @State private var loadedDraftProfileID: UUID?
 
     private let accent = NeatTheme.accent(for: .photoCleaner)
+
+    private var detectedProvider: VisionProviderPreset {
+        VisionProviderPreset.detect(baseURL: draftBaseURL, apiProtocol: draftProtocol)
+    }
+
+    private var availableProtocols: [VisionAPIProtocol] {
+        var list = detectedProvider.supportedProtocols
+        if !list.contains(draftProtocol) {
+            list.insert(draftProtocol, at: 0)
+        }
+        return list
+    }
+
+    private var usesManualModelTextField: Bool {
+        let lower = draftBaseURL.lowercased()
+        return detectedProvider == .geminiNative
+            || detectedProvider == .ollamaLocal
+            || detectedProvider == .lmStudioLocal
+            || draftProtocol == .gemini
+            || draftProtocol == .ollamaNative
+            || lower.contains("127.0.0.1")
+            || lower.contains("localhost")
+            || lower.contains("0.0.0.0")
+    }
+
+    private var pickerModelOptions: [String] {
+        var list = availableModels.isEmpty ? detectedProvider.defaultModels : availableModels
+        let trimmed = draftModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && !list.contains(trimmed) {
+            list.insert(trimmed, at: 0)
+        }
+        return list
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -158,7 +198,7 @@ struct PhotoAISettingsSheet: View {
 
                                 fieldRow("接口协议") {
                                     Picker("接口协议", selection: $draftProtocol) {
-                                        ForEach(VisionAPIProtocol.allCases) { proto in
+                                        ForEach(availableProtocols) { proto in
                                             Text(proto.title).tag(proto)
                                         }
                                     }
@@ -170,23 +210,99 @@ struct PhotoAISettingsSheet: View {
                                         .textFieldStyle(.roundedBorder)
                                 }
 
-                                fieldRow("模型名称") {
-                                    TextField("例如：gpt-4o-mini / gemini-2.5-flash / qwen2.5vl:7b", text: $draftModel)
-                                        .textFieldStyle(.roundedBorder)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text("模型名称")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Button {
+                                            fetchModels()
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                if isFetchingModels {
+                                                    ProgressView().controlSize(.mini)
+                                                } else {
+                                                    Image(systemName: "arrow.clockwise")
+                                                        .font(.caption2.weight(.semibold))
+                                                }
+                                                Text(isFetchingModels ? "获取中…" : "获取模型列表")
+                                            }
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(accent)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(isFetchingModels || draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    }
+
+                                    if usesManualModelTextField {
+                                        HStack(spacing: 8) {
+                                            TextField("例如：gemini-2.5-flash / qwen2.5vl:7b", text: $draftModel)
+                                                .textFieldStyle(.roundedBorder)
+
+                                            if !availableModels.isEmpty {
+                                                Menu {
+                                                    ForEach(availableModels, id: \.self) { modelID in
+                                                        Button {
+                                                            draftModel = modelID
+                                                        } label: {
+                                                            if modelID == draftModel {
+                                                                Label(modelID, systemImage: "checkmark")
+                                                            } else {
+                                                                Text(modelID)
+                                                            }
+                                                        }
+                                                    }
+                                                } label: {
+                                                    HStack(spacing: 4) {
+                                                        Text("选择 (\(availableModels.count))")
+                                                            .font(.caption.weight(.medium))
+                                                        Image(systemName: "chevron.down")
+                                                            .font(.caption2)
+                                                    }
+                                                    .padding(.horizontal, 9)
+                                                    .padding(.vertical, 5)
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                            .fill(Color.primary.opacity(0.06))
+                                                    )
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                                                    )
+                                                }
+                                                .menuStyle(.borderlessButton)
+                                                .fixedSize()
+                                            }
+                                        }
+                                    } else {
+                                        Picker("模型名称", selection: $draftModel) {
+                                            ForEach(pickerModelOptions, id: \.self) { modelID in
+                                                Text(modelID).tag(modelID)
+                                            }
+                                        }
+                                        .labelsHidden()
+                                    }
+
+                                    if let hint = modelFetchHint {
+                                        Text(hint)
+                                            .font(.caption2)
+                                            .foregroundStyle(modelFetchFailed ? NeatTheme.brandCoral : .secondary)
+                                    }
                                 }
 
                                 fieldRow("API Key") {
                                     VStack(alignment: .leading, spacing: 4) {
                                         SecureField(
-                                            draftProtocol == .ollamaNative ? "本地 Ollama 无需填写" : "sk-...（安全保存在系统钥匙串）",
+                                            draftProtocol == .ollamaNative ? "本地 Ollama 无需填写" : "sk-...（保存在软件本地配置中）",
                                             text: $draftAPIKey
                                         )
                                         .textFieldStyle(.roundedBorder)
                                         Text(draftProtocol == .ollamaNative
                                              ? "本地推理完全免费且照片不出本机，请先确保 Ollama 已拉取视觉模型（如 ollama pull qwen2.5vl:7b）。"
                                              : (state.photoScanOptions.analysisResolutionPreset == .original
-                                                ? "API Key 仅保存在本机 macOS 钥匙串（Keychain），当前将按原图分辨率发送给大模型。"
-                                                : "API Key 仅保存在本机 macOS 钥匙串（Keychain），分析时仅发送压缩后的 \(state.photoScanOptions.analysisMaxPixelDimension)px 预览图。"))
+                                                ? "API Key 保存在软件本地配置文件中（仅当前用户可读），当前将按原图分辨率发送给大模型。"
+                                                : "API Key 保存在软件本地配置文件中（仅当前用户可读），分析时仅发送压缩后的 \(state.photoScanOptions.analysisMaxPixelDimension)px 预览图。"))
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
@@ -214,20 +330,77 @@ struct PhotoAISettingsSheet: View {
                                     }
                                 }
 
-                                HStack(spacing: 16) {
+                                fieldRow("思考深度（Thinking Effort）") {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("并发分组数：\(draftConcurrency)")
-                                            .font(.caption.weight(.medium))
+                                        Picker("思考深度", selection: $draftThinkingEffort) {
+                                            ForEach(PhotoAIThinkingEffort.allCases) { effort in
+                                                Text(effort.title).tag(effort)
+                                            }
+                                        }
+                                        .labelsHidden()
+
+                                        Text("已按各厂商官方文档自动适配参数：MiniMax / Claude（output_config.effort）、通义千问 / 硅基流动（enable_thinking + thinking_budget）、智谱（thinking）、OpenRouter（reasoning.effort）、OpenAI（reasoning_effort）、Gemini（thinkingBudget）、Ollama（think）。")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+
+                                HStack(spacing: 12) {
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("并发分组数")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                            Text("同时请求 AI 的组数")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text("\(draftConcurrency) 组")
+                                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                                            .foregroundStyle(.primary)
                                         Stepper("", value: $draftConcurrency, in: 1...6)
                                             .labelsHidden()
                                     }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("单组超时：\(Int(draftTimeout)) 秒")
-                                            .font(.caption.weight(.medium))
-                                        Stepper("", value: $draftTimeout, in: 20...240, step: 10)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(Color.primary.opacity(0.04))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                                    )
+
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("单组超时")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                            Text("每组等待响应上限")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text("\(Int(draftTimeout)) 秒")
+                                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                                            .foregroundStyle(.primary)
+                                        Stepper("", value: $draftTimeout, in: 20...300, step: 10)
                                             .labelsHidden()
                                     }
-                                    Spacer()
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(Color.primary.opacity(0.04))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                                    )
                                 }
 
                                 VStack(alignment: .leading, spacing: 6) {
@@ -310,7 +483,7 @@ struct PhotoAISettingsSheet: View {
                 }
             }
         }
-        .frame(width: 780, height: 615)
+        .frame(width: 780, height: 670)
         .onAppear {
             let initialID = state.activePhotoAIProfileID ?? state.photoAIProfiles.first?.id
             selectedProfileID = initialID
@@ -323,9 +496,22 @@ struct PhotoAISettingsSheet: View {
                 saveDraft(for: oldID)
             }
             testStatusMessage = nil
+            availableModels = []
+            modelFetchHint = nil
+            modelFetchFailed = false
             if let newID {
                 loadDraft(for: newID)
             }
+        }
+        .onChange(of: draftProtocol) { _, newProtocol in
+            guard !isLoadingDraft else { return }
+            let provider = VisionProviderPreset.detect(baseURL: draftBaseURL, apiProtocol: newProtocol)
+            if let mappedURL = provider.baseURL(for: newProtocol, currentURL: draftBaseURL) {
+                draftBaseURL = mappedURL
+            }
+            availableModels = []
+            modelFetchHint = nil
+            modelFetchFailed = false
         }
     }
 
@@ -340,6 +526,8 @@ struct PhotoAISettingsSheet: View {
 
     private func loadDraft(for id: UUID) {
         guard let profile = state.photoAIProfiles.first(where: { $0.id == id }) else { return }
+        isLoadingDraft = true
+        loadedDraftProfileID = id
         draftName = profile.name
         draftProtocol = profile.apiProtocol
         draftBaseURL = profile.baseURL
@@ -347,7 +535,11 @@ struct PhotoAISettingsSheet: View {
         draftPrompt = profile.customPrompt
         draftConcurrency = profile.maxConcurrency
         draftTimeout = profile.timeoutSeconds
+        draftThinkingEffort = profile.thinkingEffort
         draftAPIKey = state.photoAIAPIKey(for: id)
+        DispatchQueue.main.async {
+            isLoadingDraft = false
+        }
     }
 
     private func saveCurrentDraft() {
@@ -356,7 +548,8 @@ struct PhotoAISettingsSheet: View {
     }
 
     private func saveDraft(for id: UUID) {
-        guard state.photoAIProfiles.contains(where: { $0.id == id }) else { return }
+        guard loadedDraftProfileID == id,
+              state.photoAIProfiles.contains(where: { $0.id == id }) else { return }
         let updated = PhotoAIProfile(
             id: id,
             name: draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未命名模型" : draftName.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -365,7 +558,8 @@ struct PhotoAISettingsSheet: View {
             model: draftModel.trimmingCharacters(in: .whitespacesAndNewlines),
             customPrompt: draftPrompt,
             maxConcurrency: draftConcurrency,
-            timeoutSeconds: draftTimeout
+            timeoutSeconds: draftTimeout,
+            thinkingEffort: draftThinkingEffort
         )
         state.savePhotoAIProfile(updated, apiKey: draftAPIKey)
     }
@@ -375,16 +569,20 @@ struct PhotoAISettingsSheet: View {
         let newProfile = preset.makeProfile()
         state.savePhotoAIProfile(newProfile, apiKey: "")
         state.setActivePhotoAIProfile(newProfile.id)
-        selectedProfileID = newProfile.id
         loadDraft(for: newProfile.id)
+        selectedProfileID = newProfile.id
     }
 
     private func deleteProfile(_ id: UUID) {
-        state.deletePhotoAIProfile(id: id)
-        selectedProfileID = state.photoAIProfiles.first?.id
-        if let next = selectedProfileID {
-            loadDraft(for: next)
+        if loadedDraftProfileID == id {
+            loadedDraftProfileID = nil
         }
+        state.deletePhotoAIProfile(id: id)
+        let nextID = state.photoAIProfiles.first?.id
+        if let nextID {
+            loadDraft(for: nextID)
+        }
+        selectedProfileID = nextID
     }
 
     private func runConnectionTest() {
@@ -397,7 +595,8 @@ struct PhotoAISettingsSheet: View {
             model: draftModel,
             customPrompt: draftPrompt,
             maxConcurrency: draftConcurrency,
-            timeoutSeconds: draftTimeout
+            timeoutSeconds: draftTimeout,
+            thinkingEffort: draftThinkingEffort
         )
         let key = draftAPIKey
         isTesting = true
@@ -413,6 +612,44 @@ struct PhotoAISettingsSheet: View {
                 testStatusMessage = error.localizedDescription
             }
             isTesting = false
+        }
+    }
+
+    private func fetchModels() {
+        guard let id = selectedProfileID else { return }
+        let profile = PhotoAIProfile(
+            id: id,
+            name: draftName,
+            apiProtocol: draftProtocol,
+            baseURL: draftBaseURL,
+            model: draftModel,
+            customPrompt: draftPrompt,
+            maxConcurrency: draftConcurrency,
+            timeoutSeconds: draftTimeout,
+            thinkingEffort: draftThinkingEffort
+        )
+        let key = draftAPIKey
+        isFetchingModels = true
+        modelFetchHint = nil
+        modelFetchFailed = false
+
+        Task {
+            do {
+                let models = try await state.fetchPhotoAIModels(profile: profile, apiKey: key)
+                availableModels = models
+                modelFetchFailed = false
+                modelFetchHint = usesManualModelTextField
+                    ? "已获取 \(models.count) 个可用模型，点击右侧下拉即可切换。"
+                    : "已获取 \(models.count) 个可用模型，请在上方下拉框直接选择。"
+                let trimmed = draftModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                if (trimmed.isEmpty || trimmed == "vision-model"), let first = models.first {
+                    draftModel = first
+                }
+            } catch {
+                modelFetchFailed = true
+                modelFetchHint = error.localizedDescription
+            }
+            isFetchingModels = false
         }
     }
 }

@@ -1018,6 +1018,10 @@ public final class AppState {
         try await photoCleanerEngine.llmClient.testConnection(profile: profile, apiKey: apiKey)
     }
 
+    public func fetchPhotoAIModels(profile: PhotoAIProfile, apiKey: String) async throws -> [String] {
+        try await photoCleanerEngine.llmClient.fetchAvailableModels(profile: profile, apiKey: apiKey)
+    }
+
     private static let photoAnalysisResolutionKey = "NeatMac.photoAnalysisMaxPixelDimension"
 
     public func setPhotoAnalysisResolutionPreset(_ preset: PhotoAnalysisResolutionPreset) {
@@ -1055,9 +1059,20 @@ public final class AppState {
         let modelName = activePhotoAIProfile?.model
         let exclusions = exclusionStore
 
+        if source == .photoLibrary {
+            refreshPhotoLibraryAuthStatus()
+            if photoLibraryAuthStatus == .notDetermined {
+                await requestPhotoLibraryPermission()
+            }
+        }
+
         let progressHandler: @Sendable (PhotoScanProgress) -> Void = { [weak self] progress in
             Task { @MainActor in
-                self?.photoScanProgress = progress
+                guard let self else { return }
+                if source == .photoLibrary && !self.photoLibraryAuthStatus.canReadPhotos {
+                    self.refreshPhotoLibraryAuthStatus()
+                }
+                self.photoScanProgress = progress
             }
         }
 
@@ -1076,10 +1091,11 @@ public final class AppState {
             if !outcome.wasCancelled {
                 totalScannedPhotoCount = outcome.totalScannedPhotos
                 similarPhotoGroups = outcome.groups
-                selectedPhotoGroupID = outcome.groups.first?.id
+                sortPhotoGroupsForReview()
+                selectedPhotoGroupID = similarPhotoGroups.first?.id
                 selectedPhotoIDsForDeletion = []
                 hasScannedPhotos = true
-                if outcome.groups.contains(where: { $0.aiResult != nil }) {
+                if similarPhotoGroups.contains(where: { $0.aiResult != nil }) {
                     applyPhotoRecommendations(aiOnly: true)
                 }
             } else {
@@ -1172,12 +1188,26 @@ public final class AppState {
         photoAICancelBox = nil
         isAnalyzingPhotosWithAI = false
 
+        sortPhotoGroupsForReview()
         let analyzed = analyzedPhotoGroupCount
         let lowConfidenceCount = similarPhotoGroups.filter(\.isAILowConfidence).count
         if lowConfidenceCount > 0 {
-            statusMessage = "AI 选片完成：已分析 \(analyzed) / \(similarPhotoGroups.count) 组，其中 \(lowConfidenceCount) 组分差较小未自动勾选，请人工确认。"
+            selectedPhotoGroupID = similarPhotoGroups.first(where: \.isAILowConfidence)?.id ?? selectedPhotoGroupID
+            statusMessage = "AI 选片完成：已分析 \(analyzed) / \(similarPhotoGroups.count) 组，其中 \(lowConfidenceCount) 组分差较小未自动勾选（已置顶），请人工确认。"
         } else {
             statusMessage = "AI 选片完成：已分析 \(analyzed) / \(similarPhotoGroups.count) 组，并自动保留每组最佳照片。"
+        }
+    }
+
+    private func sortPhotoGroupsForReview() {
+        similarPhotoGroups.sort { lhs, rhs in
+            if lhs.isAILowConfidence != rhs.isAILowConfidence {
+                return lhs.isAILowConfidence && !rhs.isAILowConfidence
+            }
+            if lhs.captureDate != rhs.captureDate {
+                return lhs.captureDate > rhs.captureDate
+            }
+            return lhs.reclaimableBytes > rhs.reclaimableBytes
         }
     }
 

@@ -156,7 +156,7 @@ public struct PhotoScanOptions: Codable, Hashable, Sendable {
 
     public init(
         similarityPreset: PhotoSimilarityPreset = .balanced,
-        timeWindow: PhotoTimeWindowOption = .thirtyMinutes,
+        timeWindow: PhotoTimeWindowOption = .unlimited,
         maxGroupSize: Int = 8,
         includeSubfolders: Bool = true,
         analysisMaxPixelDimension: Int = 768,

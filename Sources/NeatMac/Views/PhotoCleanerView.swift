@@ -238,6 +238,16 @@ struct PhotoCleanerView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
+
+            Button {
+                state.clearPhotoAICache()
+            } label: {
+                Label("清缓存", systemImage: "trash")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(NeatSecondaryButtonStyle())
+            .disabled(state.isAnalyzingPhotosWithAI)
+            .help("清空本地 AI 选片分析缓存，下次分析将重新请求大模型")
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
