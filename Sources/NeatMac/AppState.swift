@@ -1431,10 +1431,7 @@ public final class AppState {
         guard case .readyToInstall(let newAppURL, let stagingDir) = updateInstallPhase else { return }
         updateInstallPhase = .installing
 
-        let bundleURL = Bundle.main.bundleURL
-        let targetAppURL: URL = bundleURL.pathExtension.lowercased() == "app"
-            ? bundleURL
-            : URL(fileURLWithPath: "/Applications/NeatMac.app", isDirectory: true)
+        let targetAppURL = AppUpdateInstaller.resolveInstallTargetURL(currentBundleURL: Bundle.main.bundleURL)
 
         do {
             try updateInstaller.launchInstallAndRelaunch(
@@ -1442,7 +1439,15 @@ public final class AppState {
                 stagingDirectory: stagingDir,
                 targetAppURL: targetAppURL
             )
-            NSApp.terminate(nil)
+            // Dismiss the modal update sheet first so AppKit does not block termination,
+            // then terminate cleanly with a forced exit fallback so the updater replaces and relaunches a single instance.
+            showUpdateSheet = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                NSApp.terminate(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    exit(0)
+                }
+            }
         } catch {
             updateInstallPhase = .failed("安装失败：\(error.localizedDescription)")
         }

@@ -77,8 +77,20 @@ public final class AppUpdateInstaller: NSObject, @unchecked Sendable {
         return (extractedAppURL, stagingDir)
     }
 
-    /// Launches a detached helper script that waits for `currentPID` to exit, replaces `targetAppURL`
-    /// with `newAppURL`, strips quarantine xattrs, and relaunches the new app.
+    /// Resolves the destination `.app` bundle path, avoiding read-only App Translocation or mounted DMG paths.
+    public static func resolveInstallTargetURL(currentBundleURL: URL) -> URL {
+        let path = currentBundleURL.standardizedFileURL.path
+        let isAppBundle = currentBundleURL.pathExtension.lowercased() == "app"
+        let isTranslocated = path.contains("/AppTranslocation/")
+        let isMountedVolume = path.hasPrefix("/Volumes/")
+        if isAppBundle && !isTranslocated && !isMountedVolume {
+            return currentBundleURL.standardizedFileURL
+        }
+        return URL(fileURLWithPath: "/Applications/NeatMac.app", isDirectory: true)
+    }
+
+    /// Launches a detached helper script that waits for `currentPID` to exit (terminating it if needed),
+    /// replaces `targetAppURL` with `newAppURL`, strips quarantine xattrs, and relaunches the new app.
     public func launchInstallAndRelaunch(
         newAppURL: URL,
         stagingDirectory: URL,
@@ -102,15 +114,27 @@ public final class AppUpdateInstaller: NSObject, @unchecked Sendable {
             TARGET_APP="$3"
             STAGE_DIR="$4"
 
-            for _ in $(seq 1 60); do
+            for _ in $(seq 1 40); do
               kill -0 "$PID" 2>/dev/null || break
               sleep 0.15
             done
 
+            if kill -0 "$PID" 2>/dev/null; then
+              kill -TERM "$PID" 2>/dev/null || true
+              for _ in $(seq 1 20); do
+                kill -0 "$PID" 2>/dev/null || break
+                sleep 0.1
+              done
+              if kill -0 "$PID" 2>/dev/null; then
+                kill -KILL "$PID" 2>/dev/null || true
+                sleep 0.2
+              fi
+            fi
+
             /usr/bin/xattr -dr com.apple.quarantine "$NEW_APP" 2>/dev/null || true
             /bin/rm -rf "$TARGET_APP"
             /bin/mv "$NEW_APP" "$TARGET_APP"
-            /usr/bin/open -n "$TARGET_APP"
+            /usr/bin/open "$TARGET_APP"
             /bin/rm -rf "$STAGE_DIR" "$0"
             """
 
@@ -126,6 +150,7 @@ public final class AppUpdateInstaller: NSObject, @unchecked Sendable {
                 targetAppURL.standardizedFileURL.path,
                 stagingDirectory.standardizedFileURL.path
             ]
+            process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try process.run()
@@ -147,10 +172,48 @@ public final class AppUpdateInstaller: NSObject, @unchecked Sendable {
                 throw UpdateInstallerError.installFailed("管理员授权已取消或替换失败")
             }
 
-            let openProc = Process()
-            openProc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            openProc.arguments = ["-n", targetAppURL.standardizedFileURL.path]
-            try openProc.run()
+            // Wait for the old process to fully exit before launching the newly installed app
+            let relaunchScriptURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("neatmac-relaunch-\(UUID().uuidString.prefix(8)).sh")
+            let relaunchScript = """
+            #!/bin/bash
+            PID="$1"
+            TARGET_APP="$2"
+
+            for _ in $(seq 1 40); do
+              kill -0 "$PID" 2>/dev/null || break
+              sleep 0.15
+            done
+
+            if kill -0 "$PID" 2>/dev/null; then
+              kill -TERM "$PID" 2>/dev/null || true
+              for _ in $(seq 1 20); do
+                kill -0 "$PID" 2>/dev/null || break
+                sleep 0.1
+              done
+              if kill -0 "$PID" 2>/dev/null; then
+                kill -KILL "$PID" 2>/dev/null || true
+                sleep 0.2
+              fi
+            fi
+
+            /usr/bin/open "$TARGET_APP"
+            /bin/rm -f "$0"
+            """
+            try relaunchScript.write(to: relaunchScriptURL, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: relaunchScriptURL.path)
+
+            let relaunchProc = Process()
+            relaunchProc.executableURL = URL(fileURLWithPath: "/bin/bash")
+            relaunchProc.arguments = [
+                relaunchScriptURL.path,
+                String(currentPID),
+                targetAppURL.standardizedFileURL.path
+            ]
+            relaunchProc.standardInput = FileHandle.nullDevice
+            relaunchProc.standardOutput = FileHandle.nullDevice
+            relaunchProc.standardError = FileHandle.nullDevice
+            try relaunchProc.run()
         }
     }
 
