@@ -94,6 +94,14 @@ struct OverviewView: View {
                             subtitle: "SHA-256 精确比对内容，智能保留一份原文件",
                             metric: state.hasScannedDuplicates ? ByteFormat.string(from: state.totalDuplicateReclaimableSize) : nil
                         )
+                        quickActionCard(
+                            section: .photoCleaner,
+                            title: "AI 智能照片清理",
+                            subtitle: "支持 iCloud 图库与本地文件夹，自定义视觉大模型挑最佳表情",
+                            metric: state.hasScannedPhotos && !state.similarPhotoGroups.isEmpty
+                                ? "\(state.similarPhotoGroups.count) 组相似"
+                                : nil
+                        )
                     }
                 }
             }

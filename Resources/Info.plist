@@ -30,6 +30,8 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>NeatMac 需要访问您的系统照片图库（包括 iCloud 照片）以识别相似照片，并在您确认后将选中的重复照片移至「最近删除」。</string>
     <key>NSSupportsAutomaticTermination</key>
     <true/>
     <key>NSSupportsSuddenTermination</key>

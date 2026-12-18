@@ -15,6 +15,7 @@
 - **系统垃圾清理**：分类扫描用户缓存、应用与崩溃诊断日志、废纸篓等安全可清项。
 - **开发垃圾清理**：深度扫描 Xcode（DerivedData / Archives / 模拟器缓存 / DeviceSupport / Previews）、Homebrew、Node / npm / Yarn / pnpm / Bun、SwiftPM / CocoaPods / Gradle / Maven / Go / Cargo / pip / uv、AI / Docker 缓存，以及带项目校验的 Rust `target` 与 Node `node_modules`。
 - **大文件清理**：优先通过 macOS Spotlight 索引秒级定位个人目录或外接磁盘中除系统与 `.app` 之外的超大文件（支持未索引磁盘的多核并发回退扫描），按视频/压缩包/文档/图片/音频分类筛选。
+- **AI 智能照片清理**：同时支持 **Apple 系统照片图库（含 iCloud 照片，按需加载预览图）** 与 **本地文件夹**；先通过原生 Apple Vision 视觉特征在本地高速聚类相似连拍组，再由自定义接入的多模态视觉大模型（支持 **OpenAI 兼容接口**、**Anthropic Claude 原生**、**Google Gemini 原生** 及 **Ollama / LM Studio 本地离线模型**，API Key 安全存入 macOS 钥匙串）精细对比人物表情、闭眼、清晰度与构图，自动选出最佳照片并附带评分与理由；支持断点续传缓存、高清灯箱放大对比，以及安全移入系统照片「最近删除」（30 天可恢复）或废纸篓。
 - **空间分析**：多核并发计算目录体积，支持可视化占比条与面包屑逐层下钻定位空间大户。
 - **重复文件查找**：采用「大小分桶 → 16 KB 头尾快哈希 → 全量流式 SHA-256」三阶段精确比对，支持智能勾选副本（每组保留最早/最新文件）。
 - **应用内自动更新**：基于 GitHub Releases 自动检查更新，支持应用内实时下载进度条与一键「安装并重启」。
