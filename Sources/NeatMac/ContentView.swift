@@ -315,6 +315,9 @@ struct ContentView: View {
         case .largeFiles:
             guard state.hasScannedLargeFiles, state.totalLargeFileSize > 0 else { return nil }
             return ByteFormat.string(from: state.totalLargeFileSize)
+        case .photoCleaner:
+            guard state.hasScannedPhotos, !state.similarPhotoGroups.isEmpty else { return nil }
+            return "\(state.similarPhotoGroups.count) 组"
         case .spaceExplorer:
             return nil
         case .duplicates:
@@ -392,6 +395,8 @@ struct ContentView: View {
             DeveloperCleanerView(state: state)
         case .largeFiles:
             LargeFilesView(state: state)
+        case .photoCleaner:
+            PhotoCleanerView(state: state)
         case .spaceExplorer:
             SpaceExplorerView(state: state)
         case .duplicates:
