@@ -418,25 +418,54 @@ struct PhotoCleanerView: View {
                 }
 
                 if let ai = group.aiResult {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "sparkles")
-                            .foregroundStyle(NeatTheme.brandEmerald)
-                            .padding(.top, 2)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("AI 选片结论（\(ai.modelUsed)）")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(NeatTheme.brandEmerald)
-                            Text(ai.summaryReason)
-                                .font(.subheadline)
+                    if ai.isLowConfidence {
+                        let marginText = ai.topScoreMargin.map { String(format: "%.1f", $0) } ?? "< 5"
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(NeatTheme.brandAmber)
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("两张都很接近，建议人工确认")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(NeatTheme.brandAmber)
+                                    NeatBadgePill(text: "分差 \(marginText) 分 · 未自动勾选", color: NeatTheme.brandAmber)
+                                }
+                                Text(ai.summaryReason)
+                                    .font(.subheadline)
+                                Text("为防止误删，本组未自动勾选待清理照片；请点击照片放大对比后手动勾选，或点击「仅留此张」。")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
                         }
-                        Spacer()
+                        .padding(10)
+                        .background(NeatTheme.brandAmber.opacity(0.11), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(NeatTheme.brandAmber.opacity(0.38), lineWidth: 1)
+                        )
+                    } else {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(NeatTheme.brandEmerald)
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("AI 选片结论（\(ai.modelUsed)）")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(NeatTheme.brandEmerald)
+                                Text(ai.summaryReason)
+                                    .font(.subheadline)
+                            }
+                            Spacer()
+                        }
+                        .padding(10)
+                        .background(NeatTheme.brandEmerald.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(NeatTheme.brandEmerald.opacity(0.28), lineWidth: 1)
+                        )
                     }
-                    .padding(10)
-                    .background(NeatTheme.brandEmerald.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(NeatTheme.brandEmerald.opacity(0.28), lineWidth: 1)
-                    )
                 } else if let aiErr = group.aiError {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle.fill")
@@ -601,7 +630,9 @@ private struct SimilarGroupListRow: View {
                     HStack(spacing: 5) {
                         Text("\(group.photos.count) 张相似")
                             .font(.subheadline.weight(.semibold))
-                        if group.aiResult != nil {
+                        if group.isAILowConfidence {
+                            NeatBadgePill(text: "需人工确认", color: NeatTheme.brandAmber)
+                        } else if group.aiResult != nil {
                             NeatBadgePill(text: "AI 已选", color: NeatTheme.brandEmerald)
                         } else if group.aiError != nil {
                             NeatBadgePill(text: "失败", color: NeatTheme.brandCoral)
@@ -651,55 +682,51 @@ private struct PhotoComparisonCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // Thumbnail with overlay badges
-            ZStack(alignment: .topLeading) {
-                AsyncPhotoThumbnailView(photo: photo, maxDimension: 480, loader: loader)
-                    .frame(height: 185)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.black.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .opacity(isMarkedForDeletion ? 0.65 : 1.0)
-                    .onTapGesture(perform: onInspect)
-
-                // Top badges
-                HStack(spacing: 6) {
-                    Text("#\(index)")
-                        .font(.caption2.weight(.bold).monospacedDigit())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(.ultraThinMaterial, in: Capsule())
-
-                    if isAIBest {
-                        Label("AI 最佳", systemImage: "sparkles")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(NeatTheme.brandEmerald, in: Capsule())
-                    } else if isLocalBest {
-                        Label("清晰度优先", systemImage: "camera.aperture")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(NeatTheme.brandBlue, in: Capsule())
-                    }
-
-                    Spacer()
-
-                    if let score = evaluation?.score {
-                        Text("\(Int(score.rounded())) 分")
+            AsyncPhotoThumbnailView(photo: photo, maxDimension: 480, loader: loader)
+                .frame(maxWidth: .infinity)
+                .frame(height: 185)
+                .background(Color.black.opacity(0.08))
+                .opacity(isMarkedForDeletion ? 0.65 : 1.0)
+                .overlay(alignment: .top) {
+                    // Top badges
+                    HStack(spacing: 6) {
+                        Text("#\(index)")
                             .font(.caption2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(score >= 80 ? NeatTheme.brandEmerald : (score >= 60 ? NeatTheme.brandAmber : NeatTheme.brandCoral), in: Capsule())
-                    }
-                }
-                .padding(8)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(.ultraThinMaterial, in: Capsule())
 
-                // Bottom-right zoom & cloud indicator
-                VStack {
-                    Spacer()
+                        if isAIBest {
+                            Label("AI 最佳", systemImage: "sparkles")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(NeatTheme.brandEmerald, in: Capsule())
+                        } else if isLocalBest {
+                            Label("清晰度优先", systemImage: "camera.aperture")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(NeatTheme.brandBlue, in: Capsule())
+                        }
+
+                        Spacer(minLength: 4)
+
+                        if let score = evaluation?.score {
+                            Text("\(Int(score.rounded())) 分")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(score >= 80 ? NeatTheme.brandEmerald : (score >= 60 ? NeatTheme.brandAmber : NeatTheme.brandCoral), in: Capsule())
+                        }
+                    }
+                    .padding(8)
+                }
+                .overlay(alignment: .bottom) {
+                    // Bottom-right zoom & cloud indicator
                     HStack {
                         if photo.isCloudAsset {
                             Label("iCloud", systemImage: "icloud")
@@ -727,7 +754,9 @@ private struct PhotoComparisonCard: View {
                     }
                     .padding(8)
                 }
-            }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .onTapGesture(perform: onInspect)
 
             // Metadata & AI evaluation note
             VStack(alignment: .leading, spacing: 4) {
@@ -795,6 +824,7 @@ private struct PhotoComparisonCard: View {
             }
         }
         .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .neatCard(
             cornerRadius: 14,
             isHighlighted: isAIBest || isMarkedForDeletion,
@@ -814,24 +844,24 @@ private struct AsyncPhotoThumbnailView: View {
     @State private var isLoading = false
 
     var body: some View {
-        ZStack {
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.05))
-                if isLoading {
+        Rectangle()
+            .fill(Color.primary.opacity(0.05))
+            .overlay {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                } else if isLoading {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "photo")
                         .foregroundStyle(.tertiary)
                 }
             }
-        }
-        .task(id: "\(photo.id)-\(maxDimension)") {
+            .clipped()
+            .contentShape(Rectangle())
+            .task(id: "\(photo.id)-\(maxDimension)") {
             isLoading = true
             if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: maxDimension, allowNetwork: true) {
                 image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -900,7 +930,8 @@ private struct PhotoLightboxSheet: View {
         }
         .frame(width: 900, height: 680)
         .task(id: photo.id) {
-            if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: 1800, allowNetwork: true) {
+            let targetDim = photo.isCloudAsset ? 1800 : 0
+            if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: targetDim, allowNetwork: true) {
                 image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
         }

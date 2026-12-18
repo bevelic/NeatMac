@@ -254,6 +254,13 @@ public final class AppState {
         self.activePhotoAIProfileID = photoAIProfileStore.activeProfile()?.id
         self.photoLibraryAuthStatus = photoCleanerEngine.sourceService.photoLibraryAuthorizationStatus()
 
+        if UserDefaults.standard.object(forKey: Self.photoAnalysisResolutionKey) != nil {
+            let savedAnalysisDim = UserDefaults.standard.integer(forKey: Self.photoAnalysisResolutionKey)
+            var initialOptions = PhotoScanOptions()
+            initialOptions.analysisResolutionPreset = PhotoAnalysisResolutionPreset.closest(to: savedAnalysisDim)
+            self.photoScanOptions = initialOptions
+        }
+
         if UserDefaults.standard.object(forKey: Self.trashMonitorKey) == nil {
             self.isTrashMonitorEnabled = true
         } else {
@@ -1011,6 +1018,13 @@ public final class AppState {
         try await photoCleanerEngine.llmClient.testConnection(profile: profile, apiKey: apiKey)
     }
 
+    private static let photoAnalysisResolutionKey = "NeatMac.photoAnalysisMaxPixelDimension"
+
+    public func setPhotoAnalysisResolutionPreset(_ preset: PhotoAnalysisResolutionPreset) {
+        photoScanOptions.analysisResolutionPreset = preset
+        UserDefaults.standard.set(preset.rawValue, forKey: Self.photoAnalysisResolutionKey)
+    }
+
     public func clearPhotoAICache() {
         photoCleanerEngine.cacheStore.clearAll()
         for idx in similarPhotoGroups.indices {
@@ -1121,13 +1135,20 @@ public final class AppState {
                 if let result {
                     self.similarPhotoGroups[idx].aiResult = result
                     self.similarPhotoGroups[idx].aiError = nil
-                    // Auto-apply AI selection for this group: keep best, mark others for deletion
+                    // Auto-apply AI selection only when confidence is sufficient;
+                    // skip auto-checking when the top two photos are too close (< 5 pts).
                     let group = self.similarPhotoGroups[idx]
-                    for photo in group.photos {
-                        if photo.id == result.bestPhotoID {
+                    if result.isLowConfidence {
+                        for photo in group.photos {
                             self.selectedPhotoIDsForDeletion.remove(photo.id)
-                        } else {
-                            self.selectedPhotoIDsForDeletion.insert(photo.id)
+                        }
+                    } else {
+                        for photo in group.photos {
+                            if photo.id == result.bestPhotoID {
+                                self.selectedPhotoIDsForDeletion.remove(photo.id)
+                            } else {
+                                self.selectedPhotoIDsForDeletion.insert(photo.id)
+                            }
                         }
                     }
                 } else if let errorMsg {
@@ -1152,7 +1173,12 @@ public final class AppState {
         isAnalyzingPhotosWithAI = false
 
         let analyzed = analyzedPhotoGroupCount
-        statusMessage = "AI 选片完成：已分析 \(analyzed) / \(similarPhotoGroups.count) 组，并自动保留每组最佳照片。"
+        let lowConfidenceCount = similarPhotoGroups.filter(\.isAILowConfidence).count
+        if lowConfidenceCount > 0 {
+            statusMessage = "AI 选片完成：已分析 \(analyzed) / \(similarPhotoGroups.count) 组，其中 \(lowConfidenceCount) 组分差较小未自动勾选，请人工确认。"
+        } else {
+            statusMessage = "AI 选片完成：已分析 \(analyzed) / \(similarPhotoGroups.count) 组，并自动保留每组最佳照片。"
+        }
     }
 
     public func cancelPhotoAIAnalysis() {
@@ -1187,11 +1213,17 @@ public final class AppState {
             if let idx = similarPhotoGroups.firstIndex(where: { $0.id == group.id }) {
                 similarPhotoGroups[idx].aiResult = result
                 similarPhotoGroups[idx].aiError = nil
-                for photo in similarPhotoGroups[idx].photos {
-                    if photo.id == result.bestPhotoID {
+                if result.isLowConfidence {
+                    for photo in similarPhotoGroups[idx].photos {
                         selectedPhotoIDsForDeletion.remove(photo.id)
-                    } else {
-                        selectedPhotoIDsForDeletion.insert(photo.id)
+                    }
+                } else {
+                    for photo in similarPhotoGroups[idx].photos {
+                        if photo.id == result.bestPhotoID {
+                            selectedPhotoIDsForDeletion.remove(photo.id)
+                        } else {
+                            selectedPhotoIDsForDeletion.insert(photo.id)
+                        }
                     }
                 }
             }
@@ -1212,6 +1244,12 @@ public final class AppState {
         }
         for group in similarPhotoGroups {
             if aiOnly && group.aiResult == nil { continue }
+            if group.isAILowConfidence {
+                for photo in group.photos {
+                    nextSelection.remove(photo.id)
+                }
+                continue
+            }
             guard let keepID = aiOnly ? group.aiResult?.bestPhotoID : group.recommendedBestID else { continue }
             for photo in group.photos {
                 if photo.id == keepID {

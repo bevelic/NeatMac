@@ -49,7 +49,7 @@ public final class PhotoSourceService: @unchecked Sendable {
     // MARK: - Fetch Photo Library (including iCloud Photos)
 
     public func fetchPhotoLibraryItems(
-        isCancelled: @Sendable () -> Bool = { false },
+        isCancelled: @escaping @Sendable () -> Bool = { false },
         onProgress: (@Sendable (PhotoScanProgress) -> Void)? = nil
     ) async throws -> [PhotoItem] {
         var status = photoLibraryAuthorizationStatus()

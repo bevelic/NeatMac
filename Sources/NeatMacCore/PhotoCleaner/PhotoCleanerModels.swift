@@ -90,13 +90,69 @@ public enum PhotoTimeWindowOption: Int, CaseIterable, Codable, Identifiable, Sen
     }
 }
 
+public enum PhotoAnalysisResolutionPreset: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case economy = 768
+    case standard = 1280
+    case original = 0
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .economy: return "省流（768px）"
+        case .standard: return "清晰（1280px）"
+        case .original: return "原图"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .economy: return "省流 768px"
+        case .standard: return "清晰 1280px"
+        case .original: return "原图"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .economy: return "速度最快、Token 消耗最低，适合风景与大特写"
+        case .standard: return "兼顾速度与清晰度，推荐日常人像与连拍对比"
+        case .original: return "按原图分辨率发送（不缩放），细节最完整，适合多人合影与细微对焦对比，但耗时与 Token 消耗更高"
+        }
+    }
+
+    public var jpegQuality: Double {
+        switch self {
+        case .economy: return 0.78
+        case .standard: return 0.82
+        case .original: return 0.90
+        }
+    }
+
+    public static func closest(to pixelDimension: Int) -> PhotoAnalysisResolutionPreset {
+        if pixelDimension <= 0 { return .original }
+        if pixelDimension <= 960 { return .economy }
+        if pixelDimension <= 1600 { return .standard }
+        return .original
+    }
+}
+
 public struct PhotoScanOptions: Codable, Hashable, Sendable {
     public var similarityPreset: PhotoSimilarityPreset
     public var timeWindow: PhotoTimeWindowOption
     public var maxGroupSize: Int
     public var includeSubfolders: Bool
+    /// Maximum pixel dimension for VLM payloads; `0` means full original resolution (no downscaling).
     public var analysisMaxPixelDimension: Int
     public var analysisJPEGQuality: Double
+
+    public var analysisResolutionPreset: PhotoAnalysisResolutionPreset {
+        get { PhotoAnalysisResolutionPreset.closest(to: analysisMaxPixelDimension) }
+        set {
+            analysisMaxPixelDimension = newValue.rawValue
+            analysisJPEGQuality = newValue.jpegQuality
+        }
+    }
 
     public init(
         similarityPreset: PhotoSimilarityPreset = .balanced,
@@ -110,7 +166,7 @@ public struct PhotoScanOptions: Codable, Hashable, Sendable {
         self.timeWindow = timeWindow
         self.maxGroupSize = max(2, min(16, maxGroupSize))
         self.includeSubfolders = includeSubfolders
-        self.analysisMaxPixelDimension = max(384, min(2048, analysisMaxPixelDimension))
+        self.analysisMaxPixelDimension = analysisMaxPixelDimension <= 0 ? 0 : max(384, min(4096, analysisMaxPixelDimension))
         self.analysisJPEGQuality = max(0.4, min(0.95, analysisJPEGQuality))
     }
 }
@@ -182,6 +238,8 @@ public struct PhotoEvaluationItem: Codable, Hashable, Sendable {
 }
 
 public struct PhotoGroupAIResult: Codable, Hashable, Sendable {
+    public static let lowConfidenceScoreMarginThreshold: Double = 5.0
+
     public let bestPhotoID: String
     public let summaryReason: String
     public let evaluations: [String: PhotoEvaluationItem]
@@ -200,6 +258,28 @@ public struct PhotoGroupAIResult: Codable, Hashable, Sendable {
         self.evaluations = evaluations
         self.modelUsed = modelUsed
         self.analyzedAt = analyzedAt
+    }
+
+    /// Score difference between the recommended best photo and the runner-up photo.
+    public var topScoreMargin: Double? {
+        guard evaluations.count >= 2 else { return nil }
+        if let bestEval = evaluations[bestPhotoID] {
+            let runnerUpScore = evaluations.values
+                .filter { $0.photoID != bestPhotoID }
+                .map(\.score)
+                .max()
+            guard let runnerUpScore else { return nil }
+            return max(0, bestEval.score - runnerUpScore)
+        }
+        let sortedScores = evaluations.values.map(\.score).sorted(by: >)
+        guard sortedScores.count >= 2 else { return nil }
+        return max(0, sortedScores[0] - sortedScores[1])
+    }
+
+    /// True when the top two photos have very close scores (< 5 points), requiring manual confirmation.
+    public var isLowConfidence: Bool {
+        guard let margin = topScoreMargin else { return false }
+        return margin < Self.lowConfidenceScoreMarginThreshold
     }
 }
 
@@ -238,6 +318,10 @@ public struct SimilarPhotoGroup: Identifiable, Hashable, Sendable {
             return aiBest
         }
         return localBestPhotoID
+    }
+
+    public var isAILowConfidence: Bool {
+        aiResult?.isLowConfidence == true
     }
 
     /// Deterministic local fallback: Favorite > Sharpness > Resolution > FileSize > Earliest.

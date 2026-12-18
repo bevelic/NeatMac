@@ -184,7 +184,31 @@ struct PhotoAISettingsSheet: View {
                                         .textFieldStyle(.roundedBorder)
                                         Text(draftProtocol == .ollamaNative
                                              ? "本地推理完全免费且照片不出本机，请先确保 Ollama 已拉取视觉模型（如 ollama pull qwen2.5vl:7b）。"
-                                             : "API Key 仅保存在本机 macOS 钥匙串（Keychain），分析时仅发送压缩后的 768px 预览图。")
+                                             : (state.photoScanOptions.analysisResolutionPreset == .original
+                                                ? "API Key 仅保存在本机 macOS 钥匙串（Keychain），当前将按原图分辨率发送给大模型。"
+                                                : "API Key 仅保存在本机 macOS 钥匙串（Keychain），分析时仅发送压缩后的 \(state.photoScanOptions.analysisMaxPixelDimension)px 预览图。"))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+
+                                fieldRow("送审图片分辨率") {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Picker(
+                                            "送审图片分辨率",
+                                            selection: Binding(
+                                                get: { state.photoScanOptions.analysisResolutionPreset },
+                                                set: { state.setPhotoAnalysisResolutionPreset($0) }
+                                            )
+                                        ) {
+                                            ForEach(PhotoAnalysisResolutionPreset.allCases) { preset in
+                                                Text(preset.shortTitle).tag(preset)
+                                            }
+                                        }
+                                        .pickerStyle(.segmented)
+                                        .labelsHidden()
+
+                                        Text(state.photoScanOptions.analysisResolutionPreset.detail)
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
@@ -286,7 +310,7 @@ struct PhotoAISettingsSheet: View {
                 }
             }
         }
-        .frame(width: 780, height: 570)
+        .frame(width: 780, height: 615)
         .onAppear {
             let initialID = state.activePhotoAIProfileID ?? state.photoAIProfiles.first?.id
             selectedProfileID = initialID

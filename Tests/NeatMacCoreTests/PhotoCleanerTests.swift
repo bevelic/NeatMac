@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import NeatMacCore
 import Testing
@@ -162,5 +163,93 @@ struct PhotoCleanerTests {
 
         #expect(group.recommendedBestID == "b")
         #expect(group.reclaimableBytes == 3_000_000)
+    }
+
+    @Test("PhotoScanOptions analysisResolutionPreset updates pixel dimension and JPEG quality")
+    func testAnalysisResolutionPreset() {
+        var options = PhotoScanOptions()
+        #expect(options.analysisResolutionPreset == .economy)
+        #expect(options.analysisMaxPixelDimension == 768)
+
+        options.analysisResolutionPreset = .standard
+        #expect(options.analysisMaxPixelDimension == 1280)
+        #expect(options.analysisJPEGQuality == 0.82)
+
+        options.analysisResolutionPreset = .original
+        #expect(options.analysisMaxPixelDimension == 0)
+        #expect(options.analysisJPEGQuality == 0.90)
+        #expect(PhotoAnalysisResolutionPreset.closest(to: 0) == .original)
+    }
+
+    @Test("PhotoGroupAIResult marks low confidence when top two scores differ by less than 5 points")
+    func testLowConfidenceMarginDetection() {
+        let closeResult = PhotoGroupAIResult(
+            bestPhotoID: "p1",
+            summaryReason: "两张都很自然",
+            evaluations: [
+                "p1": PhotoEvaluationItem(photoID: "p1", score: 88, note: "略好"),
+                "p2": PhotoEvaluationItem(photoID: "p2", score: 85, note: "很接近"),
+                "p3": PhotoEvaluationItem(photoID: "p3", score: 62, note: "闭眼")
+            ],
+            modelUsed: "gpt-4o-mini"
+        )
+        #expect(closeResult.topScoreMargin == 3)
+        #expect(closeResult.isLowConfidence == true)
+
+        let clearResult = PhotoGroupAIResult(
+            bestPhotoID: "p1",
+            summaryReason: "第一张明显更好",
+            evaluations: [
+                "p1": PhotoEvaluationItem(photoID: "p1", score: 92, note: "清晰自然"),
+                "p2": PhotoEvaluationItem(photoID: "p2", score: 80, note: "轻微模糊")
+            ],
+            modelUsed: "gpt-4o-mini"
+        )
+        #expect(clearResult.topScoreMargin == 12)
+        #expect(clearResult.isLowConfidence == false)
+    }
+
+    @Test("PhotoImageLoader ROI sharpness prioritizes face region over background")
+    func testFaceROISharpnessPrioritization() throws {
+        // Create a 128x128 grayscale image: top-left (Vision bottom-left y: 0.5..1.0) is crisp checkerboard,
+        // bottom-right (Vision bottom-left y: 0.0..0.5) is flat mid-gray.
+        let size = 128
+        var pixels = [UInt8](repeating: 128, count: size * size)
+        for y in 0..<(size / 2) {
+            for x in 0..<(size / 2) {
+                pixels[y * size + x] = ((x + y) % 2 == 0) ? 240 : 16
+            }
+        }
+
+        let colorSpace = CGColorSpaceCreateDeviceGray()
+        let cgImage: CGImage = try pixels.withUnsafeMutableBytes { ptr in
+            guard let base = ptr.baseAddress,
+                  let ctx = CGContext(
+                      data: base,
+                      width: size,
+                      height: size,
+                      bitsPerComponent: 8,
+                      bytesPerRow: size,
+                      space: colorSpace,
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ),
+                  let image = ctx.makeImage() else {
+                throw NSError(domain: "PhotoCleanerTests", code: 1)
+            }
+            return image
+        }
+
+        // Vision normalized coordinates have bottom-left origin:
+        // top-left quadrant -> x: 0..0.5, y: 0.5..1.0 (sharp checkerboard)
+        // bottom-right quadrant -> x: 0.5..1.0, y: 0.0..0.5 (flat smooth)
+        let sharpFaceROI = CGRect(x: 0.05, y: 0.55, width: 0.4, height: 0.4)
+        let blurryFaceROI = CGRect(x: 0.55, y: 0.05, width: 0.4, height: 0.4)
+
+        let sharpScore = PhotoImageLoader.computeSharpnessScore(cgImage: cgImage, normalizedROIs: [sharpFaceROI])
+        let blurryScore = PhotoImageLoader.computeSharpnessScore(cgImage: cgImage, normalizedROIs: [blurryFaceROI])
+
+        #expect(sharpScore > 1000)
+        #expect(blurryScore < 10)
+        #expect(sharpScore > blurryScore * 100)
     }
 }

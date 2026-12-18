@@ -37,6 +37,7 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
 
         let total = sortedItems.count
         var featurePrints: [VNFeaturePrintObservation?] = Array(repeating: nil, count: total)
+        var faceBoxesByIndex: [Int: [CGRect]] = [:]
         var sharpnessByIndex: [Int: Double] = [:]
 
         onProgress?(PhotoScanProgress(
@@ -56,8 +57,12 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
                     maxPixelDimension: 384,
                     allowNetwork: true
                 ) {
-                    if let obs = Self.computeFeaturePrint(cgImage: cgImage) {
+                    let visionResult = Self.extractVisionSignals(cgImage: cgImage)
+                    if let obs = visionResult.featurePrint {
                         featurePrints[idx] = obs
+                    }
+                    if !visionResult.faceBoundingBoxes.isEmpty {
+                        faceBoxesByIndex[idx] = visionResult.faceBoundingBoxes
                     }
                     sharpnessByIndex[idx] = PhotoImageLoader.computeSharpnessScore(cgImage: cgImage)
                 }
@@ -103,6 +108,65 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
             maxGroupSize: options.maxGroupSize,
             isCancelled: isCancelled
         )
+
+        // Refine sharpness only for photos inside similar groups:
+        // - Local photos (local folder or locally available Photos assets): load full original resolution
+        // - Cloud-only iCloud photos with faces: load 1024px derivative without forcing full-original download
+        let groupedIndices = Set(clusters.flatMap(\.indices))
+        if !groupedIndices.isEmpty {
+            let groupedSorted = groupedIndices.sorted()
+            onProgress?(PhotoScanProgress(
+                phase: .grouping,
+                processedCount: 0,
+                totalCount: groupedSorted.count,
+                groupCount: clusters.count,
+                detail: "正在使用本机原图精细评估 \(groupedSorted.count) 张相似照片清晰度…"
+            ))
+
+            for (offset, idx) in groupedSorted.enumerated() {
+                if isCancelled() { return [] }
+                let item = sortedItems[idx]
+                let faceBoxes = faceBoxesByIndex[idx] ?? []
+
+                autoreleasepool {
+                    if !item.isCloudAsset {
+                        if let originalCG = imageLoader.loadCGImageSync(
+                            for: item,
+                            maxPixelDimension: 0,
+                            allowNetwork: false
+                        ) {
+                            sharpnessByIndex[idx] = PhotoImageLoader.computeSharpnessScore(
+                                cgImage: originalCG,
+                                normalizedROIs: faceBoxes,
+                                maxAnalysisDimension: 1024
+                            )
+                        }
+                    } else if !faceBoxes.isEmpty {
+                        if let hiResCG = imageLoader.loadCGImageSync(
+                            for: item,
+                            maxPixelDimension: 1024,
+                            allowNetwork: true
+                        ) {
+                            sharpnessByIndex[idx] = PhotoImageLoader.computeSharpnessScore(
+                                cgImage: hiResCG,
+                                normalizedROIs: faceBoxes,
+                                maxAnalysisDimension: 512
+                            )
+                        }
+                    }
+                }
+
+                if (offset + 1) % 10 == 0 || offset + 1 == groupedSorted.count {
+                    onProgress?(PhotoScanProgress(
+                        phase: .grouping,
+                        processedCount: offset + 1,
+                        totalCount: groupedSorted.count,
+                        groupCount: clusters.count,
+                        detail: "已精细评估 \(offset + 1) / \(groupedSorted.count) 张相似照片清晰度"
+                    ))
+                }
+            }
+        }
 
         var groups: [SimilarPhotoGroup] = []
         groups.reserveCapacity(clusters.count)
@@ -257,14 +321,30 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
         return all.reduce(0, +) / Float(all.count)
     }
 
-    private static func computeFeaturePrint(cgImage: CGImage) -> VNFeaturePrintObservation? {
-        let request = VNGenerateImageFeaturePrintRequest()
+    private struct VisionSignals {
+        let featurePrint: VNFeaturePrintObservation?
+        let faceBoundingBoxes: [CGRect]
+    }
+
+    private static func extractVisionSignals(cgImage: CGImage) -> VisionSignals {
+        let featureRequest = VNGenerateImageFeaturePrintRequest()
+        let faceRequest = VNDetectFaceRectanglesRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
-            try handler.perform([request])
-            return request.results?.first as? VNFeaturePrintObservation
+            try handler.perform([featureRequest, faceRequest])
+            let featurePrint = featureRequest.results?.first as? VNFeaturePrintObservation
+            let faceBoxes = (faceRequest.results ?? [])
+                .map(\.boundingBox)
+                .filter { $0.width > 0.01 && $0.height > 0.01 }
+            return VisionSignals(featurePrint: featurePrint, faceBoundingBoxes: faceBoxes)
         } catch {
-            return nil
+            // Fallback to feature print alone if face detection fails
+            let fallbackHandler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            try? fallbackHandler.perform([featureRequest])
+            return VisionSignals(
+                featurePrint: featureRequest.results?.first as? VNFeaturePrintObservation,
+                faceBoundingBoxes: []
+            )
         }
     }
 }

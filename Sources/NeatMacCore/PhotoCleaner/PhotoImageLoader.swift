@@ -10,6 +10,7 @@ public final class PhotoImageLoader: @unchecked Sendable {
 
     // MARK: - Synchronous CGImage Loading (for background Vision feature extraction)
 
+    /// Loads a `CGImage` synchronously. Pass `maxPixelDimension <= 0` to load full original resolution.
     public func loadCGImageSync(
         for item: PhotoItem,
         maxPixelDimension: Int,
@@ -18,6 +19,9 @@ public final class PhotoImageLoader: @unchecked Sendable {
         switch item.source {
         case .localFolder:
             guard let url = item.fileURL else { return nil }
+            if maxPixelDimension <= 0 {
+                return Self.loadLocalOriginal(url: url)
+            }
             return Self.loadLocalThumbnail(url: url, maxPixelDimension: maxPixelDimension)
 
         case .photoLibrary:
@@ -28,11 +32,13 @@ public final class PhotoImageLoader: @unchecked Sendable {
             let options = PHImageRequestOptions()
             options.isSynchronous = true
             options.deliveryMode = .highQualityFormat
-            options.resizeMode = .fast
+            options.resizeMode = maxPixelDimension <= 0 ? .none : .fast
             options.isNetworkAccessAllowed = allowNetwork
 
             var resultImage: CGImage?
-            let targetSize = CGSize(width: maxPixelDimension, height: maxPixelDimension)
+            let targetSize = maxPixelDimension <= 0
+                ? PHImageManagerMaximumSize
+                : CGSize(width: maxPixelDimension, height: maxPixelDimension)
             PHImageManager.default().requestImage(
                 for: asset,
                 targetSize: targetSize,
@@ -49,6 +55,7 @@ public final class PhotoImageLoader: @unchecked Sendable {
 
     // MARK: - Async Loading (for UI thumbnails & VLM JPEG payloads)
 
+    /// Loads a `CGImage` asynchronously. Pass `maxPixelDimension <= 0` to load full original resolution.
     public func loadCGImage(
         for item: PhotoItem,
         maxPixelDimension: Int,
@@ -58,7 +65,10 @@ public final class PhotoImageLoader: @unchecked Sendable {
         case .localFolder:
             guard let url = item.fileURL else { return nil }
             return await Task.detached(priority: .userInitiated) {
-                Self.loadLocalThumbnail(url: url, maxPixelDimension: maxPixelDimension)
+                if maxPixelDimension <= 0 {
+                    return Self.loadLocalOriginal(url: url)
+                }
+                return Self.loadLocalThumbnail(url: url, maxPixelDimension: maxPixelDimension)
             }.value
 
         case .photoLibrary:
@@ -92,7 +102,60 @@ public final class PhotoImageLoader: @unchecked Sendable {
     /// Computes a fast sharpness score from a downsampled grayscale representation.
     /// Higher values indicate sharper edges / better focus.
     public static func computeSharpnessScore(cgImage: CGImage) -> Double {
-        let maxDim = 256
+        computeSharpnessScore(cgImage: cgImage, maxAnalysisDimension: 256)
+    }
+
+    /// Computes sharpness prioritizing Vision normalized face/subject regions of interest (bottom-left origin).
+    /// Falls back to full-image sharpness if no valid ROI can be cropped.
+    public static func computeSharpnessScore(
+        cgImage: CGImage,
+        normalizedROIs: [CGRect],
+        maxAnalysisDimension: Int = 512
+    ) -> Double {
+        guard !normalizedROIs.isEmpty else {
+            return computeSharpnessScore(cgImage: cgImage, maxAnalysisDimension: maxAnalysisDimension)
+        }
+
+        let imgWidth = CGFloat(cgImage.width)
+        let imgHeight = CGFloat(cgImage.height)
+        let imageBounds = CGRect(x: 0, y: 0, width: imgWidth, height: imgHeight)
+
+        var weightedSum: Double = 0
+        var totalWeight: Double = 0
+
+        for roi in normalizedROIs {
+            guard roi.width > 0, roi.height > 0 else { continue }
+            // Convert Vision normalized rect (bottom-left origin) to CGImage pixel rect (top-left origin)
+            let rawRect = CGRect(
+                x: roi.minX * imgWidth,
+                y: (1.0 - roi.maxY) * imgHeight,
+                width: roi.width * imgWidth,
+                height: roi.height * imgHeight
+            )
+            let paddedRect = rawRect
+                .insetBy(dx: -rawRect.width * 0.1, dy: -rawRect.height * 0.1)
+                .intersection(imageBounds)
+                .integral
+
+            guard paddedRect.width >= 8, paddedRect.height >= 8,
+                  let faceCrop = cgImage.cropping(to: paddedRect) else {
+                continue
+            }
+
+            let score = computeSharpnessScore(cgImage: faceCrop, maxAnalysisDimension: maxAnalysisDimension)
+            let area = Double(paddedRect.width * paddedRect.height)
+            weightedSum += score * area
+            totalWeight += area
+        }
+
+        if totalWeight > 0 {
+            return weightedSum / totalWeight
+        }
+        return computeSharpnessScore(cgImage: cgImage, maxAnalysisDimension: maxAnalysisDimension)
+    }
+
+    private static func computeSharpnessScore(cgImage: CGImage, maxAnalysisDimension: Int) -> Double {
+        let maxDim = max(32, maxAnalysisDimension)
         let srcW = cgImage.width
         let srcH = cgImage.height
         guard srcW >= 4, srcH >= 4 else { return 0 }
@@ -152,6 +215,26 @@ public final class PhotoImageLoader: @unchecked Sendable {
 
     // MARK: - Helpers
 
+    /// Loads full original resolution with EXIF orientation applied.
+    public static func loadLocalOriginal(url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let w = props[kCGImagePropertyPixelWidth] as? Int,
+           let h = props[kCGImagePropertyPixelHeight] as? Int,
+           max(w, h) > 0 {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(w, h),
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            if let oriented = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return oriented
+            }
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+
     public static func loadLocalThumbnail(url: URL, maxPixelDimension: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
@@ -192,10 +275,12 @@ public final class PhotoImageLoader: @unchecked Sendable {
         let options = PHImageRequestOptions()
         options.isSynchronous = false
         options.deliveryMode = .highQualityFormat
-        options.resizeMode = .fast
+        options.resizeMode = maxPixelDimension <= 0 ? .none : .fast
         options.isNetworkAccessAllowed = allowNetwork
 
-        let targetSize = CGSize(width: maxPixelDimension, height: maxPixelDimension)
+        let targetSize = maxPixelDimension <= 0
+            ? PHImageManagerMaximumSize
+            : CGSize(width: maxPixelDimension, height: maxPixelDimension)
         return await withCheckedContinuation { continuation in
             let guardBox = ContinuationResumeGuard()
             PHImageManager.default().requestImage(
