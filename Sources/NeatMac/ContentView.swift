@@ -116,6 +116,7 @@ struct ContentView: View {
         .task {
             await state.checkForUpdates(manual: false)
         }
+        .id(state.appLanguage)
     }
 
     // MARK: - Custom Translucent Sidebar
@@ -137,7 +138,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("NeatMac")
                         .font(.system(size: 16, weight: .bold, design: .rounded))
-                    Text("原生清理与卸载")
+                    Text(L10n.t("原生清理与卸载", "Native Cleaner & Uninstaller"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -152,7 +153,7 @@ struct ContentView: View {
                     ForEach(SidebarSection.Group.allCases) { group in
                         VStack(alignment: .leading, spacing: 3) {
                             if group != .maintenance {
-                                Text(group.rawValue)
+                                Text(group.localizedTitle)
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundStyle(.tertiary)
                                     .padding(.horizontal, 12)
@@ -192,9 +193,9 @@ struct ContentView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("废纸篓监控")
+                        Text(L10n.t("废纸篓监控", "Trash Monitor"))
                             .font(.caption.weight(.semibold))
-                        Text(state.isTrashMonitorEnabled ? "移入废纸篓自动提醒" : "已暂停监控")
+                        Text(state.isTrashMonitorEnabled ? L10n.t("移入废纸篓自动提醒", "Alerts on app trash") : L10n.t("已暂停监控", "Paused"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -223,9 +224,9 @@ struct ContentView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("安全边界已启用")
+                        Text(L10n.t("安全边界已启用", "Safety Guard On"))
                             .font(.caption.weight(.semibold))
-                        Text("按需管理员授权 · 保护系统组件")
+                        Text(L10n.t("按需管理员授权 · 保护系统组件", "Protects Apple & system files"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -277,7 +278,7 @@ struct ContentView: View {
                                     Image(systemName: "arrow.triangle.2.circlepath")
                                         .font(.system(size: 10, weight: .medium))
                                 }
-                                Text(state.isCheckingUpdates ? "检查中…" : "检查更新")
+                                Text(state.isCheckingUpdates ? L10n.t("检查中…", "Checking…") : L10n.t("检查更新", "Updates"))
                                     .font(.caption2.weight(.medium))
                             }
                             .foregroundStyle(.secondary)
@@ -323,8 +324,13 @@ struct ContentView: View {
         case .duplicates:
             guard state.hasScannedDuplicates, state.totalDuplicateReclaimableSize > 0 else { return nil }
             return ByteFormat.string(from: state.totalDuplicateReclaimableSize)
+        case .startupItems:
+            guard state.hasScannedStartupItems, !state.startupItems.isEmpty else { return nil }
+            return "\(state.startupItems.count)"
         case .exclusions:
             return state.exclusionEntries.isEmpty ? nil : "\(state.exclusionEntries.count)"
+        case .settings:
+            return nil
         }
     }
 
@@ -401,8 +407,12 @@ struct ContentView: View {
             SpaceExplorerView(state: state)
         case .duplicates:
             DuplicateFilesView(state: state)
+        case .startupItems:
+            StartupItemsView(state: state)
         case .exclusions:
             ExclusionListView(state: state)
+        case .settings:
+            SettingsAndPermissionsView(state: state)
         }
     }
 }
@@ -433,7 +443,7 @@ private struct SidebarItemButton: View {
                         .foregroundStyle(isSelected ? .white : accent)
                 }
 
-                Text(section.rawValue)
+                Text(section.localizedTitle)
                     .font(.subheadline.weight(isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
 

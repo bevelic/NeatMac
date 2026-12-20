@@ -1,5 +1,7 @@
 # NeatMac
 
+**简体中文** | [English](README_EN.md)
+
 [![CI](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml/badge.svg)](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml)
 [![Release](https://github.com/lvshp/NeatMac/actions/workflows/release.yml/badge.svg)](https://github.com/lvshp/NeatMac/releases)
 
@@ -7,7 +9,7 @@
 
 ## 核心功能
 
-- **概览与实时性能监测**：实时展示 Macintosh HD 磁盘空间、物理内存占用与 CPU 负载，提供各项清理工具快捷入口。
+- **概览、一键全盘体检与菜单栏小组件**：实时展示 Macintosh HD 磁盘空间、物理内存占用与 CPU 负载；支持「一键全盘体检」并发扫描系统垃圾、应用残留与开发缓存并安全一键清理；升级原生窗口式菜单栏小组件，随时查看系统资源与累计释放空间。
 - **应用干净卸载**：扫描 `/Applications` 与 `~/Applications`，支持搜索与按大小/名称排序；自动读取应用代码签名 `App Groups` Entitlements，定位 `~/Library`、`Preferences/ByHost`、`ApplicationRecentDocuments`、厂商嵌套子目录（如 JetBrains / Adobe / Google）、每用户 Darwin 缓存及 `/Library` 系统级关联文件；卸载前自动检测运行状态，支持一键退出并卸载。
 - **拖拽卸载**：将任意 `.app` 直接拖入窗口或拖拽区域，立即解析 Bundle ID 并列出全部关联文件供确认卸载。
 - **应用废纸篓监控**：常驻菜单栏监听应用移入废纸篓行为，自动弹出右上角原生毛玻璃提醒浮窗，一键清理遗留关联文件。
@@ -15,9 +17,15 @@
 - **系统垃圾清理**：分类扫描用户缓存、应用与崩溃诊断日志、废纸篓等安全可清项。
 - **开发垃圾清理**：深度扫描 Xcode（DerivedData / Archives / 模拟器缓存 / DeviceSupport / Previews）、Homebrew、Node / npm / Yarn / pnpm / Bun、SwiftPM / CocoaPods / Gradle / Maven / Go / Cargo / pip / uv、AI / Docker 缓存，以及带项目校验的 Rust `target` 与 Node `node_modules`。
 - **大文件清理**：优先通过 macOS Spotlight 索引秒级定位个人目录或外接磁盘中除系统与 `.app` 之外的超大文件（支持未索引磁盘的多核并发回退扫描），按视频/压缩包/文档/图片/音频分类筛选。
-- **AI 智能照片清理**：同时支持 **Apple 系统照片图库（含 iCloud 照片，按需加载预览图）** 与 **本地文件夹**；先通过原生 Apple Vision 视觉特征在本地高速聚类相似连拍组，再由自定义接入的多模态视觉大模型（支持 **OpenAI 兼容接口**、**Anthropic Claude 原生**、**Google Gemini 原生** 及 **Ollama / LM Studio 本地离线模型**，API Key 安全存入 macOS 钥匙串）精细对比人物表情、闭眼、清晰度与构图，自动选出最佳照片并附带评分与理由；支持断点续传缓存、高清灯箱放大对比，以及安全移入系统照片「最近删除」（30 天可恢复）或废纸篓。
+- **AI 智能照片清理**：
+  - 同时支持 **Apple 系统照片图库（含 iCloud 照片，按需加载预览图）** 与 **本地文件夹**，支持按 **相册** 与 **时间范围** 筛选扫描；
+  - 一站式清理 **相似连拍组、随手截图、模糊废片、大体积视频/录屏**，并清晰标注 `LIVE` / `RAW` / `HDR` 徽章；
+  - 支持 **双图并排同步缩放对比** 与 **键盘快刷（`←/→` 切组、`C` 并排对比、`K` 留最佳）**；
+  - 自定义接入多模态视觉大模型（**OpenAI 兼容**、**Anthropic Claude 原生**、**Google Gemini 原生**、**MiniMax** 及 **Ollama / LM Studio 本地离线模型**），分析前提供 **图片体积与 Token 用量预估**，支持断点续传缓存、低置信度分差保护与安全移入「最近删除」（30 天可恢复）。
 - **空间分析**：多核并发计算目录体积，支持可视化占比条与面包屑逐层下钻定位空间大户。
 - **重复文件查找**：采用「大小分桶 → 16 KB 头尾快哈希 → 全量流式 SHA-256」三阶段精确比对，支持智能勾选副本（每组保留最早/最新文件）。
+- **启动项与后台驻留管理**：扫描 `~/Library/LaunchAgents`、`/Library/LaunchAgents` 与 `/Library/LaunchDaemons`，标记失效孤儿项，支持一键启用/禁用或移除非 Apple 第三方用户代理。
+- **设置、权限体检与清理历史**：直观展示完全磁盘访问权限与照片权限红绿灯状态、支持开机自启（`SMAppService`）、**简体中文 / English 实时切换**，并自动记录每次清理的历史明细与累计释放空间。
 - **应用内自动更新**：基于 GitHub Releases 自动检查更新，支持应用内实时下载进度条与一键「安装并重启」。
 - **安全边界与排除列表**：
   - 默认「移到废纸篓」（可恢复），切换「永久删除」需二次确认，清理过程提供毛玻璃实时进度浮层；

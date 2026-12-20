@@ -12,6 +12,16 @@ public struct SimilarityCluster: Equatable, Sendable {
     }
 }
 
+public struct PhotoSimilarityAnalysisResult: Sendable {
+    public let groups: [SimilarPhotoGroup]
+    public let blurryPhotos: [PhotoItem]
+
+    public init(groups: [SimilarPhotoGroup], blurryPhotos: [PhotoItem]) {
+        self.groups = groups
+        self.blurryPhotos = blurryPhotos
+    }
+}
+
 public final class PhotoSimilarityEngine: @unchecked Sendable {
     private let imageLoader: PhotoImageLoader
 
@@ -26,7 +36,24 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
         isCancelled: @Sendable () -> Bool = { false },
         onProgress: (@Sendable (PhotoScanProgress) -> Void)? = nil
     ) -> [SimilarPhotoGroup] {
-        guard items.count >= 2 else { return [] }
+        analyzePhotos(
+            items: items,
+            options: options,
+            isCancelled: isCancelled,
+            onProgress: onProgress
+        ).groups
+    }
+
+    /// Extracts Vision feature prints, clusters similar photos, and identifies blurry shots in a single pass.
+    public func analyzePhotos(
+        items: [PhotoItem],
+        options: PhotoScanOptions,
+        isCancelled: @Sendable () -> Bool = { false },
+        onProgress: (@Sendable (PhotoScanProgress) -> Void)? = nil
+    ) -> PhotoSimilarityAnalysisResult {
+        guard !items.isEmpty else {
+            return PhotoSimilarityAnalysisResult(groups: [], blurryPhotos: [])
+        }
 
         let sortedItems = items.sorted { lhs, rhs in
             if lhs.creationDate != rhs.creationDate {
@@ -48,7 +75,7 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
         ))
 
         for idx in 0..<total {
-            if isCancelled() { return [] }
+            if isCancelled() { return PhotoSimilarityAnalysisResult(groups: [], blurryPhotos: []) }
             let item = sortedItems[idx]
 
             autoreleasepool {
@@ -78,7 +105,7 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
             }
         }
 
-        if isCancelled() { return [] }
+        if isCancelled() { return PhotoSimilarityAnalysisResult(groups: [], blurryPhotos: []) }
 
         onProgress?(PhotoScanProgress(
             phase: .grouping,
@@ -124,7 +151,7 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
             ))
 
             for (offset, idx) in groupedSorted.enumerated() {
-                if isCancelled() { return [] }
+                if isCancelled() { return PhotoSimilarityAnalysisResult(groups: [], blurryPhotos: []) }
                 let item = sortedItems[idx]
                 let faceBoxes = faceBoxesByIndex[idx] ?? []
 
@@ -193,15 +220,29 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
             return lhs.reclaimableBytes > rhs.reclaimableBytes
         }
 
+        // Collect standalone blurry photos (skipping screenshots & favorited photos)
+        let blurThreshold = options.blurSharpnessThreshold
+        var blurryPhotos: [PhotoItem] = []
+        for idx in 0..<total {
+            let item = sortedItems[idx]
+            guard !item.isScreenshot, !item.isVideo, !item.isFavorite else { continue }
+            if let score = sharpnessByIndex[idx], score > 0, score < blurThreshold {
+                var enriched = item
+                enriched.sharpnessScore = score
+                blurryPhotos.append(enriched)
+            }
+        }
+        blurryPhotos.sort { ($0.sharpnessScore ?? 0) < ($1.sharpnessScore ?? 0) }
+
         onProgress?(PhotoScanProgress(
             phase: .completed,
             processedCount: total,
             totalCount: total,
             groupCount: groups.count,
-            detail: "共发现 \(groups.count) 组相似照片"
+            detail: "共发现 \(groups.count) 组相似照片，\(blurryPhotos.count) 张模糊废片"
         ))
 
-        return groups
+        return PhotoSimilarityAnalysisResult(groups: groups, blurryPhotos: blurryPhotos)
     }
 
     // MARK: - Pure Deterministic Clustering (Unit-Testable)

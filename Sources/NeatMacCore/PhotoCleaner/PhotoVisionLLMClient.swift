@@ -231,10 +231,12 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
                 }
                 try validateHTTPResponse(response: response, data: data)
                 let content = try extractAssistantText(from: data, apiProtocol: profile.apiProtocol)
+                let usage = extractTokenUsage(from: data, apiProtocol: profile.apiProtocol)
                 return try parseEvaluationJSON(
                     rawText: content,
                     payloads: payloads,
-                    modelUsed: profile.model
+                    modelUsed: profile.model,
+                    tokenUsage: usage
                 )
             } catch {
                 lastError = error
@@ -695,10 +697,59 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
         }
     }
 
+    public func extractTokenUsage(from data: Data, apiProtocol: VisionAPIProtocol) -> PhotoTokenUsage? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        switch apiProtocol {
+        case .openAICompatible:
+            if let usage = root["usage"] as? [String: Any] {
+                let prompt = (usage["prompt_tokens"] as? Int) ?? (usage["input_tokens"] as? Int) ?? 0
+                let completion = (usage["completion_tokens"] as? Int) ?? (usage["output_tokens"] as? Int) ?? 0
+                let total = (usage["total_tokens"] as? Int) ?? (prompt + completion)
+                if total > 0 || prompt > 0 || completion > 0 {
+                    return PhotoTokenUsage(promptTokens: prompt, completionTokens: completion, totalTokens: total)
+                }
+            }
+            return nil
+
+        case .anthropic:
+            if let usage = root["usage"] as? [String: Any] {
+                let input = (usage["input_tokens"] as? Int) ?? 0
+                let output = (usage["output_tokens"] as? Int) ?? 0
+                if input > 0 || output > 0 {
+                    return PhotoTokenUsage(promptTokens: input, completionTokens: output, totalTokens: input + output)
+                }
+            }
+            return nil
+
+        case .gemini:
+            if let meta = root["usageMetadata"] as? [String: Any] {
+                let prompt = (meta["promptTokenCount"] as? Int) ?? 0
+                let completion = (meta["candidatesTokenCount"] as? Int) ?? 0
+                let total = (meta["totalTokenCount"] as? Int) ?? (prompt + completion)
+                if total > 0 || prompt > 0 || completion > 0 {
+                    return PhotoTokenUsage(promptTokens: prompt, completionTokens: completion, totalTokens: total)
+                }
+            }
+            return nil
+
+        case .ollamaNative:
+            let prompt = (root["prompt_eval_count"] as? Int) ?? 0
+            let completion = (root["eval_count"] as? Int) ?? 0
+            if prompt > 0 || completion > 0 {
+                return PhotoTokenUsage(promptTokens: prompt, completionTokens: completion, totalTokens: prompt + completion)
+            }
+            return nil
+        }
+    }
+
     public func parseEvaluationJSON(
         rawText: String,
         payloads: [PhotoImagePayload],
-        modelUsed: String
+        modelUsed: String,
+        tokenUsage: PhotoTokenUsage? = nil
     ) throws -> PhotoGroupAIResult {
         let jsonString = Self.extractJSONObjectString(from: rawText)
         guard let data = jsonString.data(using: .utf8),
@@ -776,7 +827,8 @@ public final class PhotoVisionLLMClient: @unchecked Sendable {
             summaryReason: reason,
             evaluations: evaluations,
             modelUsed: modelUsed,
-            analyzedAt: Date()
+            analyzedAt: Date(),
+            tokenUsage: tokenUsage
         )
     }
 

@@ -20,14 +20,14 @@ struct OverviewView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("系统概览与性能监测")
+                        Text(L10n.t("系统概览与性能监测", "System Overview & Smart Scan"))
                             .font(.title2.bold())
                         if let m = state.systemMetrics {
-                            Text("\(m.chipName) · macOS \(m.macOSVersion) · 已运行 \(formatUptime(m.uptimeSeconds))")
+                            Text("\(m.chipName) · macOS \(m.macOSVersion) · \(L10n.t("已运行", "Uptime")) \(formatUptime(m.uptimeSeconds))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text("实时监测磁盘空间、内存与 CPU 占用，快速直达各项清理工具。")
+                            Text(L10n.t("实时监测磁盘空间、内存与 CPU 占用，一键体检或快速直达各项清理工具。", "Live disk, memory, and CPU monitoring with one-click Smart Scan."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -35,13 +35,24 @@ struct OverviewView: View {
 
                     Spacer()
 
+                    if state.totalCumulativeFreedBytes > 0 {
+                        NeatBadgePill(
+                            text: L10n.t("累计已释放 \(ByteFormat.string(from: state.totalCumulativeFreedBytes))", "Reclaimed \(ByteFormat.string(from: state.totalCumulativeFreedBytes))"),
+                            color: NeatTheme.brandEmerald,
+                            icon: "sparkles"
+                        )
+                    }
+
                     Button {
                         state.refreshSystemMetrics()
                     } label: {
-                        Label("刷新状态", systemImage: "arrow.clockwise")
+                        Label(L10n.t("刷新状态", "Refresh"), systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
                 }
+
+                // One-Click Smart Scan Hero Card
+                smartScanCard
 
                 // 3 Live Metric Cards
                 if let m = state.systemMetrics {
@@ -96,11 +107,17 @@ struct OverviewView: View {
                         )
                         quickActionCard(
                             section: .photoCleaner,
-                            title: "AI 智能照片清理",
-                            subtitle: "支持 iCloud 图库与本地文件夹，自定义视觉大模型挑最佳表情",
+                            title: L10n.t("AI 智能照片清理", "AI Photo Cleaner"),
+                            subtitle: L10n.t("支持 iCloud 图库与本地文件夹，自定义视觉大模型挑最佳表情", "iCloud Photos & local folders with custom VLM best-shot picking"),
                             metric: state.hasScannedPhotos && !state.similarPhotoGroups.isEmpty
-                                ? "\(state.similarPhotoGroups.count) 组相似"
+                                ? L10n.t("\(state.similarPhotoGroups.count) 组相似", "\(state.similarPhotoGroups.count) groups")
                                 : nil
+                        )
+                        quickActionCard(
+                            section: .startupItems,
+                            title: L10n.t("启动项管理", "Startup Items"),
+                            subtitle: L10n.t("管理开机自启代理与后台守护进程，清理失效启动项", "Manage login agents, daemons & orphaned plists"),
+                            metric: state.hasScannedStartupItems ? "\(state.startupItems.count)" : nil
                         )
                     }
                 }
@@ -116,6 +133,73 @@ struct OverviewView: View {
                 }
             }
         }
+    }
+
+    private var smartScanCard: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(NeatTheme.brandGradient)
+                    .frame(width: 50, height: 50)
+                    .shadow(color: NeatTheme.brandIndigo.opacity(0.35), radius: 10, y: 4)
+                if state.isRunningSmartScan {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L10n.t("一键全盘体检", "One-Click Smart Scan"))
+                    .font(.headline)
+                if state.isRunningSmartScan {
+                    Text(state.smartScanStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if state.hasCompletedSmartScan {
+                    HStack(spacing: 8) {
+                        Text(L10n.t("可安全清理 \(ByteFormat.string(from: state.smartScanReclaimableBytes))", "Safe to clean: \(ByteFormat.string(from: state.smartScanReclaimableBytes))"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(NeatTheme.brandEmerald)
+                        NeatBadgePill(text: L10n.t("系统垃圾 \(ByteFormat.string(from: state.selectedJunkSize))", "Junk \(ByteFormat.string(from: state.selectedJunkSize))"), color: NeatTheme.brandEmerald)
+                        NeatBadgePill(text: L10n.t("残留 \(ByteFormat.string(from: state.selectedLeftoverSize))", "Leftovers \(ByteFormat.string(from: state.selectedLeftoverSize))"), color: NeatTheme.brandViolet)
+                        NeatBadgePill(text: L10n.t("开发缓存 \(ByteFormat.string(from: state.selectedDevJunkSize))", "Dev \(ByteFormat.string(from: state.selectedDevJunkSize))"), color: NeatTheme.brandIndigo)
+                    }
+                } else {
+                    Text(L10n.t("并发扫描系统垃圾、已卸载应用残留与开发工具缓存，安全汇总后一键释放空间。", "Concurrently scan system junk, app leftovers, and developer caches for one-click safe cleanup."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            if state.hasCompletedSmartScan && state.smartScanSelectedCount > 0 && !state.isRunningSmartScan {
+                Button(L10n.t("一键清理", "Clean Now")) {
+                    state.requestSmartScanClean()
+                }
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .systemJunk)))
+                .disabled(state.isDeleting)
+            }
+
+            Button {
+                Task { await state.runSmartScan() }
+            } label: {
+                Label(
+                    state.isRunningSmartScan
+                        ? L10n.t("体检中…", "Scanning…")
+                        : (state.hasCompletedSmartScan ? L10n.t("重新体检", "Rescan") : L10n.t("开始体检", "Start Scan")),
+                    systemImage: "sparkles"
+                )
+            }
+            .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
+            .disabled(state.isRunningSmartScan)
+        }
+        .padding(16)
+        .neatCard(cornerRadius: 16, isHighlighted: state.hasCompletedSmartScan, accent: NeatTheme.brandIndigo)
     }
 
     private func diskCard(_ disk: DiskSpaceInfo) -> some View {
