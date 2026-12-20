@@ -17,6 +17,14 @@ public enum PhotoSourceError: LocalizedError, Sendable {
 }
 
 public final class PhotoSourceService: @unchecked Sendable {
+    public static let rawImageExtensions: Set<String> = [
+        "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", "pef", "srw"
+    ]
+
+    public static let supportedVideoExtensions: Set<String> = [
+        "mov", "mp4", "m4v", "mkv", "avi"
+    ]
+
     public static let supportedImageExtensions: Set<String> = [
         "jpg", "jpeg", "heic", "heif", "png", "webp", "tiff", "tif",
         "bmp", "gif", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf"
@@ -46,9 +54,63 @@ public final class PhotoSourceService: @unchecked Sendable {
         }
     }
 
+    // MARK: - Fetch Photo Albums
+
+    public func fetchPhotoAlbums() async -> [PhotoAlbumOption] {
+        let status = photoLibraryAuthorizationStatus()
+        guard status.canReadPhotos else { return [] }
+
+        return await Task.detached(priority: .userInitiated) {
+            var albums: [PhotoAlbumOption] = []
+            let countOptions = PHFetchOptions()
+            countOptions.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+
+            // User-created albums (exclude read-only iCloud Shared Albums & Photo Stream which PhotoKit cannot delete from)
+            let userAlbums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+            userAlbums.enumerateObjects { collection, _, _ in
+                guard collection.assetCollectionSubtype != .albumCloudShared,
+                      collection.assetCollectionSubtype != .albumMyPhotoStream else {
+                    return
+                }
+                guard let title = collection.localizedTitle, !title.isEmpty else { return }
+                let assets = PHAsset.fetchAssets(in: collection, options: countOptions)
+                if assets.count > 0 {
+                    albums.append(PhotoAlbumOption(
+                        id: collection.localIdentifier,
+                        title: title,
+                        assetCount: assets.count
+                    ))
+                }
+            }
+
+            // Key smart albums (Favorites, Screenshots)
+            let smartSubtypes: [PHAssetCollectionSubtype] = [.smartAlbumFavorites, .smartAlbumScreenshots, .smartAlbumSelfPortraits]
+            for subtype in smartSubtypes {
+                let smart = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil)
+                smart.enumerateObjects { collection, _, _ in
+                    guard let title = collection.localizedTitle, !title.isEmpty else { return }
+                    let assets = PHAsset.fetchAssets(in: collection, options: countOptions)
+                    if assets.count > 0 {
+                        albums.append(PhotoAlbumOption(
+                            id: collection.localIdentifier,
+                            title: title,
+                            assetCount: assets.count
+                        ))
+                    }
+                }
+            }
+
+            return albums.sorted { $0.assetCount > $1.assetCount }
+        }.value
+    }
+
     // MARK: - Fetch Photo Library (including iCloud Photos)
 
     public func fetchPhotoLibraryItems(
+        albumIdentifier: String? = nil,
+        dateRange: PhotoDateRangeFilter = .all,
+        includeLargeVideos: Bool = false,
+        largeVideoMinBytes: Int64 = 50 * 1024 * 1024,
         isCancelled: @escaping @Sendable () -> Bool = { false },
         onProgress: (@Sendable (PhotoScanProgress) -> Void)? = nil
     ) async throws -> [PhotoItem] {
@@ -60,12 +122,36 @@ public final class PhotoSourceService: @unchecked Sendable {
             throw PhotoSourceError.photoLibraryAccessDenied
         }
 
+        let cutoffDate = dateRange.cutoffDate()
+
         return await Task.detached(priority: .userInitiated) {
             let fetchOptions = PHFetchOptions()
             fetchOptions.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
             fetchOptions.includeHiddenAssets = false
 
-            let result = PHAsset.fetchAssets(with: .image, options: fetchOptions)
+            var predicates: [NSPredicate] = []
+            if includeLargeVideos {
+                predicates.append(NSPredicate(
+                    format: "mediaType == %d OR mediaType == %d",
+                    PHAssetMediaType.image.rawValue,
+                    PHAssetMediaType.video.rawValue
+                ))
+            } else {
+                predicates.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue))
+            }
+            if let cutoffDate {
+                predicates.append(NSPredicate(format: "creationDate >= %@", cutoffDate as NSDate))
+            }
+            fetchOptions.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+
+            let result: PHFetchResult<PHAsset>
+            if let albumID = albumIdentifier,
+               let collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject {
+                result = PHAsset.fetchAssets(in: collection, options: fetchOptions)
+            } else {
+                result = PHAsset.fetchAssets(with: fetchOptions)
+            }
+
             let total = result.count
             var items: [PhotoItem] = []
             items.reserveCapacity(total)
@@ -74,25 +160,44 @@ public final class PhotoSourceService: @unchecked Sendable {
                 phase: .loadingLibrary,
                 processedCount: 0,
                 totalCount: total,
-                detail: "发现 \(total) 张系统照片，正在读取元数据…"
+                detail: "发现 \(total) 个媒体项目，正在读取元数据…"
             ))
 
             for index in 0..<total {
                 if isCancelled() { break }
                 let asset = result.object(at: index)
+                let isVideo = asset.mediaType == .video
                 let resources = PHAssetResource.assetResources(for: asset)
-                let primaryResource = resources.first(where: { $0.type == .photo || $0.type == .fullSizePhoto }) ?? resources.first
+                let primaryResource: PHAssetResource?
+                if isVideo {
+                    primaryResource = resources.first(where: { $0.type == .video || $0.type == .fullSizeVideo }) ?? resources.first
+                } else {
+                    primaryResource = resources.first(where: { $0.type == .photo || $0.type == .fullSizePhoto }) ?? resources.first
+                }
 
-                let filename = primaryResource?.originalFilename ?? "IMG_\(index + 1).JPG"
+                let filename = primaryResource?.originalFilename ?? (isVideo ? "VID_\(index + 1).MOV" : "IMG_\(index + 1).JPG")
                 let fileSize: Int64
                 if let exactSize = primaryResource?.value(forKey: "fileSize") as? Int64, exactSize > 0 {
                     fileSize = exactSize
+                } else if isVideo {
+                    fileSize = max(5_000_000, Int64(asset.duration * 1_800_000))
                 } else {
                     // Fallback estimate when iCloud resource size metadata is unavailable
                     fileSize = max(250_000, Int64(asset.pixelWidth) * Int64(asset.pixelHeight) / 3)
                 }
 
+                if isVideo && fileSize < largeVideoMinBytes {
+                    continue
+                }
+
                 let isLocallyAvailable = (primaryResource?.value(forKey: "locallyAvailable") as? Bool) ?? true
+                let subtypes = asset.mediaSubtypes
+                let ext = (filename as NSString).pathExtension.lowercased()
+                let isRAW = !isVideo && (
+                    Self.rawImageExtensions.contains(ext)
+                    || resources.contains(where: { $0.type == .alternatePhoto })
+                )
+
                 let item = PhotoItem(
                     id: "ph://\(asset.localIdentifier)",
                     source: .photoLibrary,
@@ -104,7 +209,13 @@ public final class PhotoSourceService: @unchecked Sendable {
                     pixelHeight: asset.pixelHeight,
                     fileSize: fileSize,
                     isFavorite: asset.isFavorite,
-                    isCloudAsset: !isLocallyAvailable
+                    isCloudAsset: !isLocallyAvailable,
+                    isLivePhoto: !isVideo && subtypes.contains(.photoLive),
+                    isRAW: isRAW,
+                    isHDR: !isVideo && subtypes.contains(.photoHDR),
+                    isScreenshot: !isVideo && subtypes.contains(.photoScreenshot),
+                    isVideo: isVideo,
+                    durationSeconds: isVideo ? asset.duration : nil
                 )
                 items.append(item)
 
@@ -113,7 +224,7 @@ public final class PhotoSourceService: @unchecked Sendable {
                         phase: .loadingLibrary,
                         processedCount: index + 1,
                         totalCount: total,
-                        detail: "已读取 \(index + 1) / \(total) 张照片元数据"
+                        detail: "已读取 \(index + 1) / \(total) 个项目元数据"
                     ))
                 }
             }
@@ -156,13 +267,17 @@ public final class PhotoSourceService: @unchecked Sendable {
     public func fetchLocalFolderItems(
         rootURL: URL,
         includeSubfolders: Bool = true,
+        dateRange: PhotoDateRangeFilter = .all,
+        includeLargeVideos: Bool = false,
+        largeVideoMinBytes: Int64 = 50 * 1024 * 1024,
         exclusions: ExclusionStore? = nil,
         isCancelled: @Sendable () -> Bool = { false },
         onProgress: (@Sendable (PhotoScanProgress) -> Void)? = nil
     ) -> [PhotoItem] {
         let fm = FileManager.default
         let standardizedRoot = rootURL.standardizedFileURL
-        var urls: [URL] = []
+        let cutoffDate = dateRange.cutoffDate()
+        var urls: [(URL, Bool)] = []
 
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         let enumOptions: FileManager.DirectoryEnumerationOptions = includeSubfolders
@@ -183,9 +298,11 @@ public final class PhotoSourceService: @unchecked Sendable {
                     continue
                 }
                 let ext = fileURL.pathExtension.lowercased()
-                guard Self.supportedImageExtensions.contains(ext) else { continue }
+                let isImage = Self.supportedImageExtensions.contains(ext)
+                let isVideo = includeLargeVideos && Self.supportedVideoExtensions.contains(ext)
+                guard isImage || isVideo else { continue }
                 guard (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-                urls.append(fileURL.standardizedFileURL)
+                urls.append((fileURL.standardizedFileURL, isVideo))
             }
         }
 
@@ -197,28 +314,50 @@ public final class PhotoSourceService: @unchecked Sendable {
             phase: .loadingLibrary,
             processedCount: 0,
             totalCount: total,
-            detail: "在文件夹中发现 \(total) 张图片，正在读取 EXIF…"
+            detail: "在文件夹中发现 \(total) 个媒体文件，正在读取元数据…"
         ))
 
-        for (index, url) in urls.enumerated() {
+        for (index, pair) in urls.enumerated() {
             if isCancelled() { break }
+            let (url, isVideo) = pair
             let values = try? url.resourceValues(forKeys: Set(keys))
             let size = Int64(values?.fileSize ?? 0)
+            if isVideo && size < largeVideoMinBytes { continue }
+
             let fallbackDate = values?.creationDate ?? values?.contentModificationDate ?? Date.distantPast
-            let meta = Self.readImageMetadata(url: url, fallbackDate: fallbackDate)
+            let meta = isVideo
+                ? ImageMetadata(width: 0, height: 0, captureDate: fallbackDate)
+                : Self.readImageMetadata(url: url, fallbackDate: fallbackDate)
+
+            if let cutoffDate, meta.captureDate < cutoffDate { continue }
+
+            let filename = url.lastPathComponent
+            let ext = url.pathExtension.lowercased()
+            let lowerName = filename.lowercased()
+            let isScreenshot = !isVideo && (
+                lowerName.hasPrefix("screenshot")
+                || lowerName.hasPrefix("screen shot")
+                || lowerName.contains("截屏")
+                || lowerName.contains("截图")
+            )
 
             items.append(PhotoItem(
                 id: url.path,
                 source: .localFolder,
                 localIdentifier: nil,
                 fileURL: url,
-                filename: url.lastPathComponent,
+                filename: filename,
                 creationDate: meta.captureDate,
                 pixelWidth: meta.width,
                 pixelHeight: meta.height,
                 fileSize: size,
                 isFavorite: false,
-                isCloudAsset: false
+                isCloudAsset: false,
+                isLivePhoto: false,
+                isRAW: !isVideo && Self.rawImageExtensions.contains(ext),
+                isHDR: false,
+                isScreenshot: isScreenshot,
+                isVideo: isVideo
             ))
 
             if (index + 1) % 200 == 0 || index + 1 == total {
@@ -226,7 +365,7 @@ public final class PhotoSourceService: @unchecked Sendable {
                     phase: .loadingLibrary,
                     processedCount: index + 1,
                     totalCount: total,
-                    detail: "已读取 \(index + 1) / \(total) 张图片信息"
+                    detail: "已读取 \(index + 1) / \(total) 个文件信息"
                 ))
             }
         }

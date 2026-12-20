@@ -19,6 +19,7 @@ struct PhotoAISettingsSheet: View {
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testSucceeded = false
+    @State private var statusRemainingSeconds = 5
     @State private var availableModels: [String] = []
     @State private var isFetchingModels = false
     @State private var modelFetchHint: String?
@@ -164,10 +165,62 @@ struct PhotoAISettingsSheet: View {
 
                 Divider()
 
-                // Right editor form
-                ScrollView {
-                    if let currentID = selectedProfileID {
-                        VStack(alignment: .leading, spacing: 14) {
+                // Right editor form with pinned top status banner & pinned bottom action bar
+                VStack(spacing: 0) {
+                    if let status = testStatusMessage {
+                        HStack(spacing: 8) {
+                            Image(systemName: testSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(testSucceeded ? NeatTheme.brandEmerald : NeatTheme.brandCoral)
+                            Text(status)
+                                .font(.caption.weight(.medium))
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                            Spacer()
+                            Text("\(statusRemainingSeconds)s")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .secondary) {
+                                withAnimation(NeatTheme.snappySpring) {
+                                    testStatusMessage = nil
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            (testSucceeded ? NeatTheme.brandEmerald : NeatTheme.brandCoral).opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder((testSucceeded ? NeatTheme.brandEmerald : NeatTheme.brandCoral).opacity(0.32), lineWidth: 1)
+                        )
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .task(id: status) {
+                            statusRemainingSeconds = 5
+                            for remaining in stride(from: 4, through: 0, by: -1) {
+                                try? await Task.sleep(for: .seconds(1))
+                                if Task.isCancelled { return }
+                                if remaining == 0 {
+                                    withAnimation(NeatTheme.snappySpring) {
+                                        if testStatusMessage == status {
+                                            testStatusMessage = nil
+                                        }
+                                    }
+                                } else {
+                                    statusRemainingSeconds = remaining
+                                }
+                            }
+                        }
+                    }
+
+                    ScrollView {
+                        if let currentID = selectedProfileID {
+                            VStack(alignment: .leading, spacing: 14) {
                             HStack {
                                 Text("模型参数")
                                     .font(.subheadline.weight(.semibold))
@@ -331,18 +384,12 @@ struct PhotoAISettingsSheet: View {
                                 }
 
                                 fieldRow("思考深度（Thinking Effort）") {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Picker("思考深度", selection: $draftThinkingEffort) {
-                                            ForEach(PhotoAIThinkingEffort.allCases) { effort in
-                                                Text(effort.title).tag(effort)
-                                            }
+                                    Picker("思考深度", selection: $draftThinkingEffort) {
+                                        ForEach(PhotoAIThinkingEffort.allCases) { effort in
+                                            Text(effort.title).tag(effort)
                                         }
-                                        .labelsHidden()
-
-                                        Text("已按各厂商官方文档自动适配参数：MiniMax / Claude（output_config.effort）、通义千问 / 硅基流动（enable_thinking + thinking_budget）、智谱（thinking）、OpenRouter（reasoning.effort）、OpenAI（reasoning_effort）、Gemini（thinkingBudget）、Ollama（think）。")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
                                     }
+                                    .labelsHidden()
                                 }
 
                                 HStack(spacing: 12) {
@@ -430,57 +477,48 @@ struct PhotoAISettingsSheet: View {
                                         )
                                 }
                             }
-
-                            HStack(spacing: 10) {
-                                Button {
-                                    saveCurrentDraft()
-                                    runConnectionTest()
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if isTesting {
-                                            ProgressView().controlSize(.small)
-                                        } else {
-                                            Image(systemName: "bolt.horizontal.circle.fill")
-                                        }
-                                        Text(isTesting ? "测试中…" : "测试连接")
-                                    }
-                                }
-                                .buttonStyle(NeatSecondaryButtonStyle())
-                                .disabled(isTesting)
-
-                                Button("保存配置") {
-                                    saveCurrentDraft()
-                                    testSucceeded = true
-                                    testStatusMessage = "已保存「\(draftName)」配置"
-                                }
-                                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
-
-                                Spacer()
-                            }
-
-                            if let status = testStatusMessage {
-                                HStack(spacing: 8) {
-                                    Image(systemName: testSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                        .foregroundStyle(testSucceeded ? NeatTheme.brandEmerald : NeatTheme.brandCoral)
-                                    Text(status)
-                                        .font(.caption)
-                                        .textSelection(.enabled)
-                                }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    (testSucceeded ? NeatTheme.brandEmerald : NeatTheme.brandCoral).opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                )
-                            }
                         }
                         .padding(20)
-                    } else {
-                        Text("请在左侧选择或新增一个视觉大模型配置")
-                            .foregroundStyle(.secondary)
-                            .padding(40)
+                        } else {
+                            Text("请在左侧选择或新增一个视觉大模型配置")
+                                .foregroundStyle(.secondary)
+                                .padding(40)
+                        }
+                    }
+
+                    if selectedProfileID != nil {
+                        Divider()
+                        HStack(spacing: 10) {
+                            Button {
+                                saveCurrentDraft()
+                                runConnectionTest()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isTesting {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "bolt.horizontal.circle.fill")
+                                    }
+                                    Text(isTesting ? "测试中…" : "测试连接")
+                                }
+                            }
+                            .buttonStyle(NeatSecondaryButtonStyle())
+                            .disabled(isTesting)
+
+                            Button("保存配置") {
+                                saveCurrentDraft()
+                                testSucceeded = true
+                                testStatusMessage = "已保存「\(draftName)」配置"
+                            }
+                            .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
+
+                            Spacer()
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
                     }
                 }
+                .animation(NeatTheme.snappySpring, value: testStatusMessage)
             }
         }
         .frame(width: 780, height: 670)

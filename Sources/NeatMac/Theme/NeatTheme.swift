@@ -44,7 +44,9 @@ enum NeatTheme {
         case .photoCleaner: return Color(red: 0.92, green: 0.32, blue: 0.68)
         case .spaceExplorer: return brandTeal
         case .duplicates: return Color(red: 0.66, green: 0.34, blue: 0.94)
+        case .startupItems: return Color(red: 0.96, green: 0.46, blue: 0.16)
         case .exclusions: return brandAmber
+        case .settings: return Color(red: 0.42, green: 0.48, blue: 0.62)
         }
     }
 
@@ -70,8 +72,12 @@ enum NeatTheme {
             return LinearGradient(colors: [brandTeal, brandEmerald], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .duplicates:
             return LinearGradient(colors: [Color(red: 0.66, green: 0.34, blue: 0.94), brandRose], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .startupItems:
+            return LinearGradient(colors: [Color(red: 0.96, green: 0.46, blue: 0.16), brandAmber], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .exclusions:
             return LinearGradient(colors: [brandAmber, Color(red: 0.94, green: 0.45, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .settings:
+            return LinearGradient(colors: [Color(red: 0.42, green: 0.48, blue: 0.62), brandIndigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 

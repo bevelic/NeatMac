@@ -11,10 +11,12 @@ public final class PhotoImageLoader: @unchecked Sendable {
     // MARK: - Synchronous CGImage Loading (for background Vision feature extraction)
 
     /// Loads a `CGImage` synchronously. Pass `maxPixelDimension <= 0` to load full original resolution.
+    /// Uses a bounded timeout when `allowNetwork == true` so a stalled iCloud download can never hang scanning.
     public func loadCGImageSync(
         for item: PhotoItem,
         maxPixelDimension: Int,
-        allowNetwork: Bool = true
+        allowNetwork: Bool = true,
+        timeoutSeconds: TimeInterval = 6.0
     ) -> CGImage? {
         switch item.source {
         case .localFolder:
@@ -29,27 +31,69 @@ public final class PhotoImageLoader: @unchecked Sendable {
             let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil)
             guard let asset = fetch.firstObject else { return nil }
 
-            let options = PHImageRequestOptions()
-            options.isSynchronous = true
-            options.deliveryMode = .highQualityFormat
-            options.resizeMode = maxPixelDimension <= 0 ? .none : .fast
-            options.isNetworkAccessAllowed = allowNetwork
-
-            var resultImage: CGImage?
             let targetSize = maxPixelDimension <= 0
                 ? PHImageManagerMaximumSize
                 : CGSize(width: maxPixelDimension, height: maxPixelDimension)
-            PHImageManager.default().requestImage(
+
+            if !allowNetwork {
+                let options = PHImageRequestOptions()
+                options.isSynchronous = true
+                options.deliveryMode = .highQualityFormat
+                options.resizeMode = maxPixelDimension <= 0 ? .none : .fast
+                options.isNetworkAccessAllowed = false
+
+                var resultImage: CGImage?
+                PHImageManager.default().requestImage(
+                    for: asset,
+                    targetSize: targetSize,
+                    contentMode: .aspectFit,
+                    options: options
+                ) { image, _ in
+                    if let image {
+                        resultImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    }
+                }
+                return resultImage
+            }
+
+            // Network-enabled PhotoKit request: NEVER use `isSynchronous = true` because a stalled iCloud
+            // download blocks indefinitely and cannot be cancelled. Use an async request with semaphore timeout.
+            let options = PHImageRequestOptions()
+            options.isSynchronous = false
+            options.deliveryMode = .highQualityFormat
+            options.resizeMode = maxPixelDimension <= 0 ? .none : .fast
+            options.isNetworkAccessAllowed = true
+
+            let semaphore = DispatchSemaphore(value: 0)
+            let box = SyncImageBox()
+            let requestID = PHImageManager.default().requestImage(
                 for: asset,
                 targetSize: targetSize,
                 contentMode: .aspectFit,
                 options: options
-            ) { image, _ in
-                if let image {
-                    resultImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            ) { image, info in
+                let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                let isCancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
+                let hasError = info?[PHImageErrorKey] != nil
+
+                if isDegraded && !isCancelled && !hasError {
+                    if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                        box.setFallback(cg)
+                    }
+                    return
+                }
+                if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    box.setFinal(cg)
+                }
+                if box.markSignaled() {
+                    semaphore.signal()
                 }
             }
-            return resultImage
+
+            if semaphore.wait(timeout: .now() + max(1.0, timeoutSeconds)) == .timedOut {
+                PHImageManager.default().cancelImageRequest(requestID)
+            }
+            return box.bestImage()
         }
     }
 
@@ -281,26 +325,58 @@ public final class PhotoImageLoader: @unchecked Sendable {
         let targetSize = maxPixelDimension <= 0
             ? PHImageManagerMaximumSize
             : CGSize(width: maxPixelDimension, height: maxPixelDimension)
-        return await withCheckedContinuation { continuation in
-            let guardBox = ContinuationResumeGuard()
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: targetSize,
-                contentMode: .aspectFit,
-                options: options
-            ) { image, info in
-                let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                let isCancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
-                let hasError = info?[PHImageErrorKey] != nil
 
-                if isDegraded && !isCancelled && !hasError {
-                    return
+        let requestBox = PhotoKitRequestIDBox()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let guardBox = ContinuationResumeGuard()
+                let box = SyncImageBox()
+                let reqID = PHImageManager.default().requestImage(
+                    for: asset,
+                    targetSize: targetSize,
+                    contentMode: .aspectFit,
+                    options: options
+                ) { image, info in
+                    let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                    let isCancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
+                    let hasError = info?[PHImageErrorKey] != nil
+
+                    if isDegraded && !isCancelled && !hasError {
+                        if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                            box.setFallback(cg)
+                        }
+                        return
+                    }
+                    if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                        box.setFinal(cg)
+                    }
+                    guard guardBox.tryClaim() else { return }
+                    continuation.resume(returning: box.bestImage())
                 }
-                guard guardBox.tryClaim() else { return }
-                let cgImage = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                continuation.resume(returning: cgImage)
+                requestBox.set(reqID)
+            }
+        } onCancel: {
+            if let reqID = requestBox.get() {
+                PHImageManager.default().cancelImageRequest(reqID)
             }
         }
+    }
+}
+
+private final class PhotoKitRequestIDBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: PHImageRequestID?
+
+    func set(_ newID: PHImageRequestID) {
+        lock.lock()
+        id = newID
+        lock.unlock()
+    }
+
+    func get() -> PHImageRequestID? {
+        lock.lock()
+        defer { lock.unlock() }
+        return id
     }
 }
 
@@ -314,5 +390,38 @@ private final class ContinuationResumeGuard: @unchecked Sendable {
         if resumed { return false }
         resumed = true
         return true
+    }
+}
+
+private final class SyncImageBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finalImage: CGImage?
+    private var fallbackImage: CGImage?
+    private var signaled = false
+
+    func setFallback(_ image: CGImage) {
+        lock.lock()
+        fallbackImage = image
+        lock.unlock()
+    }
+
+    func setFinal(_ image: CGImage) {
+        lock.lock()
+        finalImage = image
+        lock.unlock()
+    }
+
+    func markSignaled() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if signaled { return false }
+        signaled = true
+        return true
+    }
+
+    func bestImage() -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        return finalImage ?? fallbackImage
     }
 }

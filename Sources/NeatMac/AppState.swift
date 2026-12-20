@@ -14,9 +14,29 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case photoCleaner = "照片清理"
     case spaceExplorer = "空间分析"
     case duplicates = "重复文件"
+    case startupItems = "启动项管理"
     case exclusions = "排除列表"
+    case settings = "设置与权限"
 
     public var id: String { rawValue }
+
+    public var localizedTitle: String {
+        switch self {
+        case .overview: return L10n.t("概览", "Overview")
+        case .uninstaller: return L10n.t("应用卸载", "Uninstaller")
+        case .dragDrop: return L10n.t("拖拽卸载", "Drop to Uninstall")
+        case .leftovers: return L10n.t("残留清理", "Leftovers")
+        case .systemJunk: return L10n.t("系统垃圾", "System Junk")
+        case .developerCleaner: return L10n.t("开发清理", "Dev Cleaner")
+        case .largeFiles: return L10n.t("大文件清理", "Large Files")
+        case .photoCleaner: return L10n.t("照片清理", "Photo Cleaner")
+        case .spaceExplorer: return L10n.t("空间分析", "Space Lens")
+        case .duplicates: return L10n.t("重复文件", "Duplicates")
+        case .startupItems: return L10n.t("启动项管理", "Startup Items")
+        case .exclusions: return L10n.t("排除列表", "Exclusions")
+        case .settings: return L10n.t("设置与权限", "Settings")
+        }
+    }
 
     public var systemImage: String {
         switch self {
@@ -30,7 +50,9 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .photoCleaner: return "photo.stack.fill"
         case .spaceExplorer: return "chart.bar.doc.horizontal.fill"
         case .duplicates: return "doc.on.doc.fill"
+        case .startupItems: return "bolt.badge.clock.fill"
         case .exclusions: return "shield.lefthalf.filled"
+        case .settings: return "gearshape.fill"
         }
     }
 
@@ -42,12 +64,21 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
 
         public var id: String { rawValue }
 
+        public var localizedTitle: String {
+            switch self {
+            case .maintenance: return L10n.t("概览", "Overview")
+            case .apps: return L10n.t("应用程序", "Applications")
+            case .cleanup: return L10n.t("空间清理", "Cleanup")
+            case .tools: return L10n.t("实用工具", "Utilities")
+            }
+        }
+
         public var sections: [SidebarSection] {
             switch self {
             case .maintenance: return [.overview]
             case .apps: return [.uninstaller, .dragDrop, .leftovers]
             case .cleanup: return [.systemJunk, .developerCleaner, .largeFiles, .photoCleaner]
-            case .tools: return [.spaceExplorer, .duplicates, .exclusions]
+            case .tools: return [.spaceExplorer, .duplicates, .startupItems, .exclusions, .settings]
             }
         }
     }
@@ -86,10 +117,18 @@ public final class AppState {
     // Navigation & global policy
     public var selectedSection: SidebarSection = .uninstaller
     public var deletionMode: DeletionMode = .moveToTrash
+    public var appLanguage: AppLanguage = L10n.currentLanguage {
+        didSet {
+            L10n.currentLanguage = appLanguage
+        }
+    }
 
     // Services
     public let safetyPolicy = SafetyPolicy()
     public let exclusionStore = ExclusionStore()
+    public let cleanupHistoryStore = CleanupHistoryStore()
+    public let permissionsService = SystemPermissionsService()
+    public let startupItemsScanner: StartupItemsScanner
     public let discoveryService: AppDiscoveryService
     public let associationScanner: AppAssociationScanner
     public let leftoverScanner: LeftoverScanner
@@ -203,11 +242,16 @@ public final class AppState {
     public var photoSourceType: PhotoSourceType = .photoLibrary
     public var photoLocalFolderURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
     public var photoLibraryAuthStatus: PhotoLibraryAuthStatus = .notDetermined
+    public var photoAlbums: [PhotoAlbumOption] = []
+    public var activePhotoTab: PhotoCleanupTab = .similar
     public var photoScanOptions = PhotoScanOptions()
     public var photoAIProfiles: [PhotoAIProfile] = []
     public var activePhotoAIProfileID: UUID?
     public var showPhotoAISettingsSheet = false
     public var similarPhotoGroups: [SimilarPhotoGroup] = []
+    public var screenshotPhotos: [PhotoItem] = []
+    public var blurryPhotos: [PhotoItem] = []
+    public var largeVideoItems: [PhotoItem] = []
     public var selectedPhotoGroupID: String?
     public var selectedPhotoIDsForDeletion: Set<String> = []
     public var totalScannedPhotoCount = 0
@@ -219,8 +263,27 @@ public final class AppState {
     public var photoErrorMessage: String?
     public var pendingPhotoLibraryDeletionIDs: [String] = []
     public var showPhotoLibraryDeleteConfirm = false
+    public var pendingAIBatchEstimate: PhotoAIBatchEstimate?
+    public var pendingAIBatchForceReanalyze = false
+    public var showAIBatchEstimateAlert = false
+    public var totalSessionAITokensUsed = 0
     private var photoScanCancelBox: ScanCancelFlag?
     private var photoAICancelBox: ScanCancelFlag?
+
+    // Smart Scan state
+    public var isRunningSmartScan = false
+    public var hasCompletedSmartScan = false
+    public var smartScanStatusText = ""
+
+    // Startup Items state
+    public var startupItems: [StartupItem] = []
+    public var isScanningStartupItems = false
+    public var hasScannedStartupItems = false
+
+    // Cleanup History & Permissions state
+    public var cleanupHistoryRecords: [CleanupHistoryRecord] = []
+    public var fullDiskAccessStatus: FullDiskAccessStatus = .unknown
+    public var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
 
     // Overview Metrics state
     public var systemMetrics: SystemMetricsSnapshot?
@@ -245,11 +308,15 @@ public final class AppState {
         self.largeFileScanner = LargeFileScanner(safetyPolicy: policy)
         self.duplicateScanner = DuplicateFileScanner(safetyPolicy: policy)
         self.spaceExplorerScanner = SpaceExplorerScanner(safetyPolicy: policy)
+        self.startupItemsScanner = StartupItemsScanner(safetyPolicy: policy)
         self.photoCleanerEngine = PhotoCleanerEngine()
         self.photoAIProfileStore = PhotoAIProfileStore()
         self.deletionEngine = DeletionEngine(safetyPolicy: policy)
         self.trashMonitor = TrashAppMonitor(safetyPolicy: policy, exclusions: exclusionStore)
         self.exclusionEntries = exclusionStore.allEntries()
+        self.cleanupHistoryRecords = cleanupHistoryStore.allRecords()
+        self.fullDiskAccessStatus = permissionsService.checkFullDiskAccess()
+        self.launchAtLoginStatus = permissionsService.launchAtLoginStatus()
         self.photoAIProfiles = photoAIProfileStore.allProfiles()
         self.activePhotoAIProfileID = photoAIProfileStore.activeProfile()?.id
         self.photoLibraryAuthStatus = photoCleanerEngine.sourceService.photoLibraryAuthorizationStatus()
@@ -486,14 +553,37 @@ public final class AppState {
     }
 
     public var totalPhotoReclaimableSize: Int64 {
-        similarPhotoGroups.reduce(0) { $0 + $1.reclaimableBytes }
+        let simBytes = similarPhotoGroups.reduce(Int64(0)) { $0 + $1.reclaimableBytes }
+        let extraBytes = screenshotPhotos.reduce(Int64(0)) { $0 + $1.fileSize }
+            + blurryPhotos.reduce(Int64(0)) { $0 + $1.fileSize }
+            + largeVideoItems.reduce(Int64(0)) { $0 + $1.fileSize }
+        return simBytes + extraBytes
+    }
+
+    public var allKnownPhotoItemsByID: [String: PhotoItem] {
+        var map: [String: PhotoItem] = [:]
+        for item in similarPhotoGroups.flatMap(\.photos) { map[item.id] = item }
+        for item in screenshotPhotos { map[item.id] = item }
+        for item in blurryPhotos { map[item.id] = item }
+        for item in largeVideoItems { map[item.id] = item }
+        return map
     }
 
     public var selectedPhotoDeletionSize: Int64 {
-        similarPhotoGroups
-            .flatMap(\.photos)
-            .filter { selectedPhotoIDsForDeletion.contains($0.id) }
-            .reduce(0) { $0 + $1.fileSize }
+        let map = allKnownPhotoItemsByID
+        return selectedPhotoIDsForDeletion.reduce(Int64(0)) { $0 + (map[$1]?.fileSize ?? 0) }
+    }
+
+    public var totalCumulativeFreedBytes: Int64 {
+        cleanupHistoryRecords.reduce(0) { $0 + $1.freedBytes }
+    }
+
+    public var smartScanReclaimableBytes: Int64 {
+        selectedJunkSize + selectedLeftoverSize + selectedDevJunkSize
+    }
+
+    public var smartScanSelectedCount: Int {
+        selectedJunkIDs.count + selectedLeftoverIDs.count + selectedDevJunkIDs.count
     }
 
     public var analyzedPhotoGroupCount: Int {
@@ -976,6 +1066,12 @@ public final class AppState {
         photoLibraryAuthStatus = photoCleanerEngine.sourceService.photoLibraryAuthorizationStatus()
     }
 
+    public func loadPhotoAlbums() async {
+        refreshPhotoLibraryAuthStatus()
+        guard photoLibraryAuthStatus.canReadPhotos else { return }
+        photoAlbums = await photoCleanerEngine.sourceService.fetchPhotoAlbums()
+    }
+
     public func requestPhotoLibraryPermission() async {
         photoLibraryAuthStatus = await photoCleanerEngine.sourceService.requestPhotoLibraryAuthorization()
     }
@@ -1064,6 +1160,9 @@ public final class AppState {
             if photoLibraryAuthStatus == .notDetermined {
                 await requestPhotoLibraryPermission()
             }
+            if photoLibraryAuthStatus.canReadPhotos && photoAlbums.isEmpty {
+                await loadPhotoAlbums()
+            }
         }
 
         let progressHandler: @Sendable (PhotoScanProgress) -> Void = { [weak self] progress in
@@ -1091,6 +1190,9 @@ public final class AppState {
             if !outcome.wasCancelled {
                 totalScannedPhotoCount = outcome.totalScannedPhotos
                 similarPhotoGroups = outcome.groups
+                screenshotPhotos = outcome.screenshots
+                blurryPhotos = outcome.blurryPhotos
+                largeVideoItems = outcome.largeVideos
                 sortPhotoGroupsForReview()
                 selectedPhotoGroupID = similarPhotoGroups.first?.id
                 selectedPhotoIDsForDeletion = []
@@ -1098,8 +1200,11 @@ public final class AppState {
                 if similarPhotoGroups.contains(where: { $0.aiResult != nil }) {
                     applyPhotoRecommendations(aiOnly: true)
                 }
+                if source == .photoLibrary && photoAlbums.isEmpty {
+                    await loadPhotoAlbums()
+                }
             } else {
-                statusMessage = "已取消照片扫描"
+                statusMessage = L10n.t("已取消照片扫描", "Photo scan cancelled")
             }
         } catch {
             refreshPhotoLibraryAuthStatus()
@@ -1113,6 +1218,31 @@ public final class AppState {
 
     public func cancelPhotoScan() {
         photoScanCancelBox?.cancel()
+    }
+
+    public func prepareAIBatchAnalysis(forceReanalyze: Bool = false) {
+        guard !isAnalyzingPhotosWithAI, !similarPhotoGroups.isEmpty else { return }
+        guard let profile = activePhotoAIProfile else {
+            showPhotoAISettingsSheet = true
+            return
+        }
+        let apiKey = photoAIProfileStore.apiKey(for: profile.id)
+        if profile.apiProtocol.requiresAPIKey && !profile.isLocalEndpoint && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            photoErrorMessage = L10n.t(
+                "请先为「\(profile.name)」填写 API Key，或切换为本地 Ollama / LM Studio 模型。",
+                "Please enter an API Key for \"\(profile.name)\" or switch to a local Ollama / LM Studio model."
+            )
+            showPhotoAISettingsSheet = true
+            return
+        }
+        pendingAIBatchForceReanalyze = forceReanalyze
+        pendingAIBatchEstimate = photoCleanerEngine.estimateAIBatch(
+            groups: similarPhotoGroups,
+            profile: profile,
+            options: photoScanOptions,
+            forceReanalyze: forceReanalyze
+        )
+        showAIBatchEstimateAlert = true
     }
 
     public func analyzeAllPhotoGroupsWithAI(forceReanalyze: Bool = false) async {
@@ -1151,6 +1281,9 @@ public final class AppState {
                 if let result {
                     self.similarPhotoGroups[idx].aiResult = result
                     self.similarPhotoGroups[idx].aiError = nil
+                    if let usage = result.tokenUsage {
+                        self.totalSessionAITokensUsed += usage.totalTokens
+                    }
                     // Auto-apply AI selection only when confidence is sufficient;
                     // skip auto-checking when the top two photos are too close (< 5 pts).
                     let group = self.similarPhotoGroups[idx]
@@ -1243,6 +1376,9 @@ public final class AppState {
             if let idx = similarPhotoGroups.firstIndex(where: { $0.id == group.id }) {
                 similarPhotoGroups[idx].aiResult = result
                 similarPhotoGroups[idx].aiError = nil
+                if let usage = result.tokenUsage {
+                    totalSessionAITokensUsed += usage.totalTokens
+                }
                 if result.isLowConfidence {
                     for photo in similarPhotoGroups[idx].photos {
                         selectedPhotoIDsForDeletion.remove(photo.id)
@@ -1303,9 +1439,8 @@ public final class AppState {
     }
 
     public func requestCleanSelectedPhotos() {
-        let selectedPhotos = similarPhotoGroups
-            .flatMap(\.photos)
-            .filter { selectedPhotoIDsForDeletion.contains($0.id) }
+        let map = allKnownPhotoItemsByID
+        let selectedPhotos = selectedPhotoIDsForDeletion.compactMap { map[$0] }
         guard !selectedPhotos.isEmpty else { return }
 
         let libraryPhotos = selectedPhotos.filter { $0.source == .photoLibrary }
@@ -1326,7 +1461,7 @@ public final class AppState {
             requestDeletion(
                 targets: targets,
                 mode: deletionMode,
-                title: "确认清理相似照片",
+                title: L10n.t("确认清理选中的照片/视频", "Confirm Photo/Video Cleanup"),
                 totalBytes: localPhotos.reduce(0) { $0 + $1.fileSize },
                 requiresConfirmationEvenForTrash: false
             ) { _ in }
@@ -1345,13 +1480,23 @@ public final class AppState {
         do {
             let deletedLocalIDs = try await photoCleanerEngine.sourceService.deletePhotoLibraryAssets(localIdentifiers: idsToDelete)
             let removedPhotoIDs = Set(deletedLocalIDs.map { "ph://\($0)" })
-            let freedBytes = similarPhotoGroups
-                .flatMap(\.photos)
-                .filter { removedPhotoIDs.contains($0.id) }
-                .reduce(Int64(0)) { $0 + $1.fileSize }
+            let map = allKnownPhotoItemsByID
+            let deletedItems = removedPhotoIDs.compactMap { map[$0] }
+            let freedBytes = deletedItems.reduce(Int64(0)) { $0 + $1.fileSize }
 
             removePhotoIDsFromMemory(removedPhotoIDs)
-            statusMessage = "已将 \(deletedLocalIDs.count) 张照片移至系统照片「最近删除」（约释放 \(ByteFormat.string(from: freedBytes))，30 天内可恢复）。"
+            cleanupHistoryStore.append(CleanupHistoryRecord(
+                category: L10n.t("AI 照片清理（系统图库）", "AI Photo Cleaner (Photos)"),
+                itemCount: deletedLocalIDs.count,
+                freedBytes: freedBytes,
+                modeTitle: L10n.t("最近删除 (30天)", "Recently Deleted"),
+                sampleItems: deletedItems.map(\.filename)
+            ))
+            cleanupHistoryRecords = cleanupHistoryStore.allRecords()
+            statusMessage = L10n.t(
+                "已将 \(deletedLocalIDs.count) 项移至系统照片「最近删除」（约释放 \(ByteFormat.string(from: freedBytes))，30 天内可恢复）。",
+                "Moved \(deletedLocalIDs.count) item(s) to Photos Recently Deleted (~\(ByteFormat.string(from: freedBytes)), recoverable for 30 days)."
+            )
         } catch {
             photoErrorMessage = error.localizedDescription
         }
@@ -1362,6 +1507,9 @@ public final class AppState {
     private func removePhotoIDsFromMemory(_ removedIDs: Set<String>) {
         guard !removedIDs.isEmpty else { return }
         selectedPhotoIDsForDeletion.subtract(removedIDs)
+        screenshotPhotos.removeAll { removedIDs.contains($0.id) }
+        blurryPhotos.removeAll { removedIDs.contains($0.id) }
+        largeVideoItems.removeAll { removedIDs.contains($0.id) }
         similarPhotoGroups = similarPhotoGroups.compactMap { group in
             let remaining = group.photos.filter { !removedIDs.contains($0.id) }
             guard remaining.count >= 2 else { return nil }
@@ -1373,6 +1521,126 @@ public final class AppState {
            !similarPhotoGroups.contains(where: { $0.id == current }) {
             selectedPhotoGroupID = similarPhotoGroups.first?.id
         }
+    }
+
+    // MARK: - Smart Scan (One-Click Full Checkup)
+
+    public func runSmartScan() async {
+        guard !isRunningSmartScan else { return }
+        isRunningSmartScan = true
+        smartScanStatusText = L10n.t("正在扫描系统垃圾、应用残留与开发缓存…", "Scanning system junk, leftovers & dev caches…")
+
+        async let junkTask: Void = scanSystemJunk()
+        async let leftoverTask: Void = scanLeftovers()
+        async let devTask: Void = scanDeveloperJunk()
+        _ = await (junkTask, leftoverTask, devTask)
+
+        hasCompletedSmartScan = true
+        isRunningSmartScan = false
+        smartScanStatusText = L10n.t(
+            "体检完成：共发现 \(smartScanSelectedCount) 项可安全清理（\(ByteFormat.string(from: smartScanReclaimableBytes))）",
+            "Checkup complete: \(smartScanSelectedCount) safe items (\(ByteFormat.string(from: smartScanReclaimableBytes)))"
+        )
+    }
+
+    public func requestSmartScanClean() {
+        let junkTargets = junkGroups
+            .flatMap(\.items)
+            .filter { selectedJunkIDs.contains($0.id) && !$0.requiresPermanentDelete }
+            .map { DeletionTarget(url: $0.url, knownSize: $0.size) }
+        let leftoverTargets = leftoverGroups
+            .flatMap(\.items)
+            .filter { selectedLeftoverIDs.contains($0.id) }
+            .map { DeletionTarget(url: $0.url, knownSize: $0.size) }
+        let devTargets = devJunkGroups
+            .flatMap(\.items)
+            .filter { selectedDevJunkIDs.contains($0.id) }
+            .map { DeletionTarget(url: $0.url, knownSize: $0.size) }
+
+        var seen = Set<String>()
+        var combined: [DeletionTarget] = []
+        for target in (junkTargets + leftoverTargets + devTargets) {
+            if seen.insert(target.url.standardizedFileURL.path).inserted {
+                combined.append(target)
+            }
+        }
+        guard !combined.isEmpty else { return }
+
+        requestDeletion(
+            targets: combined,
+            mode: deletionMode,
+            title: L10n.t("一键全盘清理", "One-Click Smart Clean"),
+            totalBytes: combined.reduce(0) { $0 + ($1.knownSize ?? 0) },
+            requiresConfirmationEvenForTrash: false
+        ) { _ in }
+    }
+
+    // MARK: - Startup Items & Background Agents
+
+    public func scanStartupItems() async {
+        guard !isScanningStartupItems else { return }
+        isScanningStartupItems = true
+        let scanner = startupItemsScanner
+        let items = await Task.detached(priority: .userInitiated) {
+            scanner.scanAll()
+        }.value
+        startupItems = items
+        hasScannedStartupItems = true
+        isScanningStartupItems = false
+    }
+
+    public func toggleStartupItem(_ item: StartupItem, enabled: Bool) async {
+        let scanner = startupItemsScanner
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try scanner.setUserAgentEnabled(enabled, item: item)
+            }.value
+            await scanStartupItems()
+            statusMessage = enabled
+                ? L10n.t("已启用启动项「\(item.displayName)」", "Enabled startup item \"\(item.displayName)\"")
+                : L10n.t("已禁用启动项「\(item.displayName)」", "Disabled startup item \"\(item.displayName)\"")
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    public func requestDeleteStartupItem(_ item: StartupItem) {
+        guard !item.isAppleProtected else { return }
+        requestDeletion(
+            targets: [DeletionTarget(url: item.plistURL, knownSize: nil)],
+            mode: deletionMode,
+            title: L10n.t("移除启动项「\(item.displayName)」", "Remove Startup Item \"\(item.displayName)\""),
+            totalBytes: 0,
+            requiresConfirmationEvenForTrash: false
+        ) { [weak self] _ in
+            Task { await self?.scanStartupItems() }
+        }
+    }
+
+    // MARK: - Permissions & Cleanup History
+
+    public func refreshSystemPermissions() {
+        fullDiskAccessStatus = permissionsService.checkFullDiskAccess()
+        launchAtLoginStatus = permissionsService.launchAtLoginStatus()
+        refreshPhotoLibraryAuthStatus()
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try permissionsService.setLaunchAtLogin(enabled)
+            launchAtLoginStatus = permissionsService.launchAtLoginStatus()
+            statusMessage = enabled
+                ? L10n.t("已开启开机自动启动", "Launch at Login enabled")
+                : L10n.t("已关闭开机自动启动", "Launch at Login disabled")
+        } catch {
+            statusMessage = L10n.t("开机自启设置失败：\(error.localizedDescription)", "Failed to update Launch at Login: \(error.localizedDescription)")
+        }
+    }
+
+    public func clearCleanupHistory() {
+        cleanupHistoryStore.clearAll()
+        cleanupHistoryRecords = []
+        statusMessage = L10n.t("已清空清理历史记录", "Cleanup history cleared")
     }
 
     // MARK: - Auto Update Checker
@@ -1590,6 +1858,16 @@ public final class AppState {
         }.value
 
         applyInstantRemoval(succeededURLs: summary.succeededURLs)
+        if !summary.succeededURLs.isEmpty {
+            cleanupHistoryStore.append(CleanupHistoryRecord(
+                category: selectedSection.localizedTitle,
+                itemCount: summary.succeededURLs.count,
+                freedBytes: summary.freedBytes,
+                modeTitle: mode.shortTitle,
+                sampleItems: summary.succeededURLs.map(\.lastPathComponent)
+            ))
+            cleanupHistoryRecords = cleanupHistoryStore.allRecords()
+        }
         lastSummary = summary
         deletionProgress = nil
         isDeleting = false
