@@ -268,7 +268,7 @@ public struct PhotoScanOptions: Codable, Hashable, Sendable {
     }
 
     public init(
-        similarityPreset: PhotoSimilarityPreset = .balanced,
+        similarityPreset: PhotoSimilarityPreset = .strict,
         timeWindow: PhotoTimeWindowOption = .unlimited,
         maxGroupSize: Int = 8,
         includeSubfolders: Bool = true,

@@ -234,6 +234,12 @@ struct DeletionSummaryBanner: View {
     var onRetryWithAdmin: (() -> Void)? = nil
     let onDismiss: () -> Void
 
+    @State private var remainingSeconds = 5
+
+    private var summaryTaskKey: String {
+        "\(summary.succeededURLs.count)-\(summary.freedBytes)-\(summary.failures.count)-\(summary.skippedManualURLs.count)-\(summary.usedAdminPrivileges)"
+    }
+
     var body: some View {
         let isCleanSuccess = summary.failures.isEmpty
         let tint = isCleanSuccess ? NeatTheme.brandEmerald : NeatTheme.brandAmber
@@ -288,6 +294,10 @@ struct DeletionSummaryBanner: View {
                 }
             }
 
+            Text("\(remainingSeconds)s")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
             NeatIconActionButton(
                 systemImage: "xmark",
                 helpText: "关闭提示",
@@ -298,6 +308,18 @@ struct DeletionSummaryBanner: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .neatCard(cornerRadius: 12, isHighlighted: true, accent: tint)
+        .task(id: summaryTaskKey) {
+            remainingSeconds = 5
+            for remaining in stride(from: 4, through: 0, by: -1) {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                if remaining == 0 {
+                    onDismiss()
+                } else {
+                    remainingSeconds = remaining
+                }
+            }
+        }
     }
 }
 

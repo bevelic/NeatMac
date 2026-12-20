@@ -7,6 +7,7 @@ struct PhotoCleanerView: View {
     @State private var inspectingPhoto: PhotoItem?
     @State private var sideBySideGroup: SimilarPhotoGroup?
     @State private var filterUnanalyzedOnly = false
+    @State private var errorBannerRemainingSeconds = 5
 
     private let accent = NeatTheme.accent(for: .photoCleaner)
     private let gradient = NeatTheme.gradient(for: .photoCleaner)
@@ -109,10 +110,14 @@ struct PhotoCleanerView: View {
                 "Moving \(state.pendingPhotoLibraryDeletionIDs.count) item(s) (~\(ByteFormat.string(from: state.selectedPhotoDeletionSize))) to Photos Recently Deleted (recoverable for 30 days & synced to iCloud)."
             ))
         }
-        .onAppear {
+        .task(id: state.photoSourceType) {
             state.refreshPhotoLibraryAuthStatus()
-            if state.photoSourceType == .photoLibrary && state.photoLibraryAuthStatus.canReadPhotos && state.photoAlbums.isEmpty {
-                Task { await state.loadPhotoAlbums() }
+            guard state.photoSourceType == .photoLibrary else { return }
+            if state.photoLibraryAuthStatus == .notDetermined {
+                await state.requestPhotoLibraryPermission()
+            }
+            if state.photoLibraryAuthStatus.canReadPhotos && state.photoAlbums.isEmpty {
+                await state.loadPhotoAlbums()
             }
         }
     }
@@ -323,6 +328,9 @@ struct PhotoCleanerView: View {
                 }
                 .buttonStyle(NeatSecondaryButtonStyle())
             }
+            Text("\(errorBannerRemainingSeconds)s")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
             NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .secondary) {
                 state.photoErrorMessage = nil
             }
@@ -334,6 +342,22 @@ struct PhotoCleanerView: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(NeatTheme.brandCoral.opacity(0.32), lineWidth: 1)
         )
+        .task(id: message) {
+            errorBannerRemainingSeconds = 5
+            for remaining in stride(from: 4, through: 0, by: -1) {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                if remaining == 0 {
+                    withAnimation(NeatTheme.snappySpring) {
+                        if state.photoErrorMessage == message {
+                            state.photoErrorMessage = nil
+                        }
+                    }
+                } else {
+                    errorBannerRemainingSeconds = remaining
+                }
+            }
+        }
     }
 
     private func aiProgressBanner(_ progress: PhotoScanProgress) -> some View {
@@ -1231,13 +1255,36 @@ private struct PhotoSideBySideSheet: View {
     let onKeepOnly: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var leftIndex: Int = 0
-    @State private var rightIndex: Int = 1
+    @State private var leftIndex: Int
+    @State private var rightIndex: Int
     @State private var leftImage: NSImage?
     @State private var rightImage: NSImage?
     @State private var zoomScale: CGFloat = 1.0
     @State private var panOffset: CGSize = .zero
     @State private var dragStartOffset: CGSize = .zero
+
+    init(
+        group: SimilarPhotoGroup,
+        loader: PhotoImageLoader,
+        selectedDeletionIDs: Set<String>,
+        onToggleDeletion: @escaping (String) -> Void,
+        onKeepOnly: @escaping (String) -> Void
+    ) {
+        self.group = group
+        self.loader = loader
+        self.selectedDeletionIDs = selectedDeletionIDs
+        self.onToggleDeletion = onToggleDeletion
+        self.onKeepOnly = onKeepOnly
+
+        if let bestID = group.recommendedBestID,
+           let bestIdx = group.photos.firstIndex(where: { $0.id == bestID }) {
+            self._leftIndex = State(initialValue: bestIdx)
+            self._rightIndex = State(initialValue: (bestIdx == 0 && group.photos.count > 1) ? 1 : 0)
+        } else {
+            self._leftIndex = State(initialValue: 0)
+            self._rightIndex = State(initialValue: min(1, max(0, group.photos.count - 1)))
+        }
+    }
 
     private var leftPhoto: PhotoItem? {
         guard group.photos.indices.contains(leftIndex) else { return nil }
@@ -1284,6 +1331,7 @@ private struct PhotoSideBySideSheet: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
+            .zIndex(10)
 
             Divider()
 
@@ -1303,44 +1351,27 @@ private struct PhotoSideBySideSheet: View {
                 )
             }
             .background(Color.black.opacity(0.92))
-            .gesture(
-                DragGesture()
-                    .onChanged { value in
-                        guard zoomScale > 1.0 else { return }
-                        panOffset = CGSize(
-                            width: dragStartOffset.width + value.translation.width,
-                            height: dragStartOffset.height + value.translation.height
-                        )
-                    }
-                    .onEnded { _ in
-                        dragStartOffset = panOffset
-                    }
-            )
         }
         .frame(width: 1080, height: 720)
-        .onAppear {
-            if let bestID = group.recommendedBestID,
-               let bestIdx = group.photos.firstIndex(where: { $0.id == bestID }) {
-                leftIndex = bestIdx
-                rightIndex = (bestIdx == 0 && group.photos.count > 1) ? 1 : 0
-            } else {
-                leftIndex = 0
-                rightIndex = min(1, max(0, group.photos.count - 1))
-            }
-        }
         .task(id: leftPhoto?.id) {
             leftImage = nil
             guard let photo = leftPhoto else { return }
-            let dim = photo.isCloudAsset ? 1600 : 0
-            if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: dim, allowNetwork: true) {
+            var cg = await loader.loadCGImage(for: photo, maxPixelDimension: 1600, allowNetwork: true)
+            if cg == nil {
+                cg = await loader.loadCGImage(for: photo, maxPixelDimension: 800, allowNetwork: true)
+            }
+            if let cg {
                 leftImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
         }
         .task(id: rightPhoto?.id) {
             rightImage = nil
             guard let photo = rightPhoto else { return }
-            let dim = photo.isCloudAsset ? 1600 : 0
-            if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: dim, allowNetwork: true) {
+            var cg = await loader.loadCGImage(for: photo, maxPixelDimension: 1600, allowNetwork: true)
+            if cg == nil {
+                cg = await loader.loadCGImage(for: photo, maxPixelDimension: 800, allowNetwork: true)
+            }
+            if let cg {
                 rightImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
         }
@@ -1367,8 +1398,14 @@ private struct PhotoSideBySideSheet: View {
 
                 if let photo {
                     let marked = selectedDeletionIDs.contains(photo.id)
-                    Button(marked ? L10n.t("待清理", "Marked") : L10n.t("保留", "Keep")) {
+                    Button {
                         onToggleDeletion(photo.id)
+                    } label: {
+                        Label(
+                            marked ? L10n.t("保留", "Keep") : L10n.t("待清理", "Mark Delete"),
+                            systemImage: marked ? "checkmark.circle.fill" : "trash"
+                        )
+                        .foregroundStyle(marked ? NeatTheme.brandEmerald : NeatTheme.brandCoral)
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
 
@@ -1381,6 +1418,7 @@ private struct PhotoSideBySideSheet: View {
             }
             .padding(10)
             .background(.regularMaterial)
+            .zIndex(5)
 
             GeometryReader { geo in
                 ZStack {
@@ -1392,13 +1430,30 @@ private struct PhotoSideBySideSheet: View {
                             .scaleEffect(zoomScale)
                             .offset(panOffset)
                             .frame(width: geo.size.width, height: geo.size.height)
-                            .clipped()
                     } else {
                         ProgressView()
                             .tint(.white)
                     }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            guard zoomScale > 1.0 else { return }
+                            panOffset = CGSize(
+                                width: dragStartOffset.width + value.translation.width,
+                                height: dragStartOffset.height + value.translation.height
+                            )
+                        }
+                        .onEnded { _ in
+                            dragStartOffset = panOffset
+                        }
+                )
             }
+            .clipped()
+            .contentShape(Rectangle())
         }
     }
 }

@@ -172,7 +172,7 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
                         if let hiResCG = imageLoader.loadCGImageSync(
                             for: item,
                             maxPixelDimension: 1024,
-                            allowNetwork: true
+                            allowNetwork: false
                         ) {
                             sharpnessByIndex[idx] = PhotoImageLoader.computeSharpnessScore(
                                 cgImage: hiResCG,
@@ -183,7 +183,7 @@ public final class PhotoSimilarityEngine: @unchecked Sendable {
                     }
                 }
 
-                if (offset + 1) % 10 == 0 || offset + 1 == groupedSorted.count {
+                if (offset + 1) % 5 == 0 || offset + 1 == groupedSorted.count {
                     onProgress?(PhotoScanProgress(
                         phase: .grouping,
                         processedCount: offset + 1,

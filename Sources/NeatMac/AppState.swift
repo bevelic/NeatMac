@@ -1160,6 +1160,9 @@ public final class AppState {
             if photoLibraryAuthStatus == .notDetermined {
                 await requestPhotoLibraryPermission()
             }
+            if photoLibraryAuthStatus.canReadPhotos && photoAlbums.isEmpty {
+                await loadPhotoAlbums()
+            }
         }
 
         let progressHandler: @Sendable (PhotoScanProgress) -> Void = { [weak self] progress in

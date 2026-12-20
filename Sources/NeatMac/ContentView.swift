@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var state: AppState
     @State private var isWindowDropTargeted = false
+    @State private var statusToastRemainingSeconds = 5
     @Namespace private var sidebarNS
     @Environment(\.colorScheme) private var colorScheme
 
@@ -213,30 +214,6 @@ struct ContentView: View {
                         .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
                 )
 
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle()
-                            .fill(NeatTheme.brandEmerald.opacity(0.16))
-                            .frame(width: 24, height: 24)
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(NeatTheme.brandEmerald)
-                    }
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(L10n.t("安全边界已启用", "Safety Guard On"))
-                            .font(.caption.weight(.semibold))
-                        Text(L10n.t("按需管理员授权 · 保护系统组件", "Protects Apple & system files"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
-                )
 
                 // Version & Update Check Pill
                 if let update = state.availableUpdate {
@@ -341,6 +318,9 @@ struct ContentView: View {
             Text(status)
                 .font(.subheadline)
             Spacer()
+            Text("\(statusToastRemainingSeconds)s")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
             NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .primary) {
                 withAnimation(NeatTheme.snappySpring) {
                     state.statusMessage = nil
@@ -350,6 +330,22 @@ struct ContentView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .neatCard(cornerRadius: 11, isHighlighted: true, accent: NeatTheme.brandCyan)
+        .task(id: status) {
+            statusToastRemainingSeconds = 5
+            for remaining in stride(from: 4, through: 0, by: -1) {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                if remaining == 0 {
+                    withAnimation(NeatTheme.snappySpring) {
+                        if state.statusMessage == status {
+                            state.statusMessage = nil
+                        }
+                    }
+                } else {
+                    statusToastRemainingSeconds = remaining
+                }
+            }
+        }
     }
 
     private var windowDropOverlay: some View {

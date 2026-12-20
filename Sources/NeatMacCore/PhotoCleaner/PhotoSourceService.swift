@@ -65,9 +65,13 @@ public final class PhotoSourceService: @unchecked Sendable {
             let countOptions = PHFetchOptions()
             countOptions.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
 
-            // User-created albums
+            // User-created albums (exclude read-only iCloud Shared Albums & Photo Stream which PhotoKit cannot delete from)
             let userAlbums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
             userAlbums.enumerateObjects { collection, _, _ in
+                guard collection.assetCollectionSubtype != .albumCloudShared,
+                      collection.assetCollectionSubtype != .albumMyPhotoStream else {
+                    return
+                }
                 guard let title = collection.localizedTitle, !title.isEmpty else { return }
                 let assets = PHAsset.fetchAssets(in: collection, options: countOptions)
                 if assets.count > 0 {

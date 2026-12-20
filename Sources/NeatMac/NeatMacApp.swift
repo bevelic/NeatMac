@@ -95,7 +95,7 @@ private struct MenuBarWidgetView: View {
                             Label(L10n.t("磁盘可用", "Disk Free"), systemImage: "internaldrive.fill")
                                 .font(.caption.weight(.medium))
                             Spacer()
-                            Text("\(ByteFormat.string(from: m.disk.freeBytes)) / \(ByteFormat.string(from: m.disk.totalBytes))")
+                            Text("\(ByteFormat.string(from: m.disk.availableBytes)) / \(ByteFormat.string(from: m.disk.totalBytes))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
