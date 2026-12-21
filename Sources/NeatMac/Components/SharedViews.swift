@@ -371,27 +371,28 @@ struct LiquidGlassToastModifier: ViewModifier {
 
     @ViewBuilder
     private func elevatedCardSurface<S: InsettableShape>(_ content: Content, shape: S) -> some View {
-        HStack(spacing: 0) {
-            Capsule()
-                .fill(tint)
-                .frame(width: 3.5)
-                .padding(.vertical, 8)
-                .padding(.leading, 7)
-            content
-        }
-        .background {
-            shape
-                .fill(colorScheme == .dark
-                      ? Color(red: 0.16, green: 0.18, blue: 0.23).opacity(0.96)
-                      : Color.white.opacity(0.97))
-        }
-        .overlay(
-            shape.strokeBorder(
-                colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.09),
-                lineWidth: 1
+        content
+            .padding(.leading, 8)
+            .background {
+                shape
+                    .fill(colorScheme == .dark
+                          ? Color(red: 0.16, green: 0.18, blue: 0.23).opacity(0.96)
+                          : Color.white.opacity(0.97))
+            }
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(tint)
+                    .frame(width: 3.5)
+                    .padding(.vertical, 8)
+                    .padding(.leading, 6)
+            }
+            .overlay(
+                shape.strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.09),
+                    lineWidth: 1
+                )
             )
-        )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.16), radius: 20, y: 10)
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.16), radius: 20, y: 10)
     }
 
     @ViewBuilder
@@ -596,9 +597,10 @@ struct FloatingBottomDock<Content: View>: View {
     }
 }
 
-/// Modern native macOS dropdown button with visible button surface, hover feedback,
-/// and consistent chevron indicator — replacing legacy blue NSPopUpButton arrows
-/// and borderless bare-text Menu labels.
+/// Modern native macOS dropdown button with pixel-accurate height (32pt standard / 28pt compact),
+/// visible button surface, hover feedback, and consistent chevron indicator.
+/// Visual chrome is rendered purely in SwiftUI beneath a transparent native Menu hit target,
+/// avoiding AppKit NSPopUpButton stripping custom padding, tint colors, and trailing chevrons.
 struct NeatDropdownButton<MenuContent: View>: View {
     let title: String
     var icon: String? = nil
@@ -611,62 +613,58 @@ struct NeatDropdownButton<MenuContent: View>: View {
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Menu {
-            menuContent()
-        } label: {
-            HStack(spacing: compact ? 5 : 6) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: compact ? 11 : 12, weight: .semibold))
-                        .foregroundStyle(isEnabled ? iconTint : Color.secondary.opacity(0.5))
-                }
-                Text(title)
-                    .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
-                    .foregroundStyle(isEnabled ? .primary : .tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
-                if expandToFill {
-                    Spacer(minLength: 4)
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
-                    .foregroundStyle(isHovered ? .primary : .secondary)
+        let height: CGFloat = compact ? 28 : 32
+        let radius: CGFloat = compact ? 8 : 9
+        let theme = appearance.theme
+
+        HStack(spacing: compact ? 5.5 : 6.5) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
+                    .foregroundStyle(isEnabled ? iconTint : Color.secondary.opacity(0.45))
             }
-            .padding(.horizontal, compact ? 9 : 11)
-            .padding(.vertical, compact ? 5 : 6.5)
-            .frame(maxWidth: expandToFill ? .infinity : nil, alignment: .leading)
-            .contentShape(RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous))
+            Text(title)
+                .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                .foregroundStyle(isEnabled ? .primary : .tertiary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: maxTitleWidth, alignment: .leading)
+            if expandToFill {
+                Spacer(minLength: 4)
+            }
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: compact ? 9 : 10, weight: .semibold))
+                .foregroundStyle(isHovered ? .primary : .secondary)
+                .padding(.leading, 1)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize(horizontal: !expandToFill, vertical: true)
+        .padding(.horizontal, compact ? 10 : 12)
+        .frame(height: height)
+        .frame(maxWidth: expandToFill ? .infinity : nil, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous)
-                .fill(
-                    isHovered
-                        ? (colorScheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
-                        : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.88))
-                )
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(isHovered ? theme.controlHoverFillColor : theme.controlFillColor)
         }
         .overlay(
-            RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(colorScheme == .dark ? (isHovered ? 0.24 : 0.14) : 0.90),
-                            Color.primary.opacity(colorScheme == .dark ? 0.08 : (isHovered ? 0.15 : 0.10))
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.9
-                )
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(theme.controlBorderColor.opacity(isHovered ? 1.35 : 1.0), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.045), radius: 3, y: 1)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.06), radius: 2.5, y: 1)
+        .overlay {
+            Menu {
+                menuContent()
+            } label: {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 isHovered = hovering
@@ -687,6 +685,7 @@ struct QuickFolderMenuButton: View {
 
     let currentURL: URL
     let accent: Color
+    var compact: Bool = false
     var panelTitle: String = "选择扫描目录"
     let onSelect: (URL) -> Void
 
@@ -764,20 +763,16 @@ struct QuickFolderMenuButton: View {
             title: currentDisplayName,
             icon: "folder.fill",
             iconTint: accent,
+            compact: compact,
             helpText: currentURL.path
         ) {
             Section(L10n.t("常用目录", "Common Folders")) {
                 ForEach(presets) { preset in
+                    let isCurrent = preset.id == currentPath
                     Button {
                         onSelect(preset.url)
                     } label: {
-                        HStack {
-                            Label(preset.title, systemImage: preset.systemImage)
-                            if preset.id == currentPath {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
+                        Label(isCurrent ? "\(preset.title) · 当前" : preset.title, systemImage: preset.systemImage)
                     }
                 }
             }
@@ -785,16 +780,11 @@ struct QuickFolderMenuButton: View {
             if !volumes.isEmpty {
                 Section(L10n.t("外接磁盘", "External Drives")) {
                     ForEach(volumes) { vol in
+                        let isCurrent = vol.id == currentPath
                         Button {
                             onSelect(vol.url)
                         } label: {
-                            HStack {
-                                Label(vol.title, systemImage: vol.systemImage)
-                                if vol.id == currentPath {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(isCurrent ? "\(vol.title) · 当前" : vol.title, systemImage: vol.systemImage)
                         }
                     }
                 }

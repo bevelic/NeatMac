@@ -182,6 +182,7 @@ public enum PhotoCleanupTab: String, CaseIterable, Identifiable, Sendable {
     case screenshots
     case blurry
     case largeVideos
+    case ignored
 
     public var id: String { rawValue }
 
@@ -191,6 +192,7 @@ public enum PhotoCleanupTab: String, CaseIterable, Identifiable, Sendable {
         case .screenshots: return L10n.t("随手截图", "Screenshots")
         case .blurry: return L10n.t("模糊废片", "Blurry Photos")
         case .largeVideos: return L10n.t("大视频/录屏", "Large Videos")
+        case .ignored: return L10n.t("已忽略", "Ignored")
         }
     }
 
@@ -200,6 +202,7 @@ public enum PhotoCleanupTab: String, CaseIterable, Identifiable, Sendable {
         case .screenshots: return "camera.viewfinder"
         case .blurry: return "aqi.medium"
         case .largeVideos: return "video.fill"
+        case .ignored: return "eye.slash"
         }
     }
 }

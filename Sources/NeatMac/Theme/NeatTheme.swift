@@ -41,9 +41,9 @@ public enum AppThemePreset: String, CaseIterable, Identifiable, Sendable {
     public var canvasBaseColor: Color {
         switch self {
         case .midnightDark: return Color(red: 0.085, green: 0.095, blue: 0.125)
-        case .pureLight: return Color(red: 0.955, green: 0.965, blue: 0.985)
+        case .pureLight: return Color(red: 0.935, green: 0.948, blue: 0.972)
         case .auroraGlass: return Color(red: 0.055, green: 0.072, blue: 0.130)
-        case .dawnIvory: return Color(red: 0.976, green: 0.958, blue: 0.928)
+        case .dawnIvory: return Color(red: 0.956, green: 0.934, blue: 0.898)
         }
     }
 
@@ -51,7 +51,7 @@ public enum AppThemePreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .midnightDark, .pureLight: return nil
         case .auroraGlass: return Color(red: 0.10, green: 0.78, blue: 0.76)
-        case .dawnIvory: return Color(red: 0.95, green: 0.62, blue: 0.30)
+        case .dawnIvory: return Color(red: 0.94, green: 0.60, blue: 0.28)
         }
     }
 
@@ -60,25 +60,70 @@ public enum AppThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .midnightDark: return NeatTheme.brandCyan
         case .pureLight: return NeatTheme.brandCyan
         case .auroraGlass: return Color(red: 0.56, green: 0.34, blue: 0.96)
-        case .dawnIvory: return Color(red: 0.92, green: 0.44, blue: 0.46)
+        case .dawnIvory: return Color(red: 0.90, green: 0.42, blue: 0.44)
         }
     }
 
     public var cardFillColor: Color {
         switch self {
         case .midnightDark: return Color(red: 0.13, green: 0.145, blue: 0.185).opacity(0.92)
-        case .pureLight: return Color.white.opacity(0.92)
+        case .pureLight: return Color.white.opacity(0.94)
         case .auroraGlass: return Color(red: 0.11, green: 0.14, blue: 0.22).opacity(0.76)
-        case .dawnIvory: return Color(red: 1.0, green: 0.988, blue: 0.968).opacity(0.90)
+        case .dawnIvory: return Color(red: 0.996, green: 0.986, blue: 0.970).opacity(0.95)
         }
     }
 
     public var cardBorderColor: Color {
         switch self {
         case .midnightDark: return Color.white.opacity(0.08)
-        case .pureLight: return Color.black.opacity(0.06)
-        case .auroraGlass: return Color(red: 0.48, green: 0.85, blue: 0.96).opacity(0.16)
-        case .dawnIvory: return Color(red: 0.72, green: 0.54, blue: 0.34).opacity(0.14)
+        case .pureLight: return Color.black.opacity(0.09)
+        case .auroraGlass: return Color(red: 0.48, green: 0.85, blue: 0.96).opacity(0.18)
+        case .dawnIvory: return Color(red: 0.58, green: 0.44, blue: 0.28).opacity(0.16)
+        }
+    }
+
+    public var controlFillColor: Color {
+        switch self {
+        case .midnightDark: return Color.white.opacity(0.085)
+        case .pureLight: return Color(red: 0.895, green: 0.912, blue: 0.945).opacity(0.92)
+        case .auroraGlass: return Color(red: 0.16, green: 0.21, blue: 0.32).opacity(0.78)
+        case .dawnIvory: return Color(red: 0.912, green: 0.878, blue: 0.830).opacity(0.92)
+        }
+    }
+
+    public var controlHoverFillColor: Color {
+        switch self {
+        case .midnightDark: return Color.white.opacity(0.145)
+        case .pureLight: return Color(red: 0.845, green: 0.872, blue: 0.920).opacity(0.96)
+        case .auroraGlass: return Color(red: 0.21, green: 0.27, blue: 0.40).opacity(0.88)
+        case .dawnIvory: return Color(red: 0.872, green: 0.832, blue: 0.776).opacity(0.96)
+        }
+    }
+
+    public var controlBorderColor: Color {
+        switch self {
+        case .midnightDark: return Color.white.opacity(0.14)
+        case .pureLight: return Color.black.opacity(0.15)
+        case .auroraGlass: return Color(red: 0.52, green: 0.86, blue: 0.98).opacity(0.24)
+        case .dawnIvory: return Color(red: 0.46, green: 0.34, blue: 0.20).opacity(0.22)
+        }
+    }
+
+    public var inputFillColor: Color {
+        switch self {
+        case .midnightDark: return Color.white.opacity(0.065)
+        case .pureLight: return Color.white.opacity(0.92)
+        case .auroraGlass: return Color(red: 0.12, green: 0.16, blue: 0.26).opacity(0.78)
+        case .dawnIvory: return Color(red: 0.995, green: 0.988, blue: 0.976).opacity(0.95)
+        }
+    }
+
+    public var inputBorderColor: Color {
+        switch self {
+        case .midnightDark: return Color.white.opacity(0.11)
+        case .pureLight: return Color.black.opacity(0.14)
+        case .auroraGlass: return Color(red: 0.48, green: 0.85, blue: 0.96).opacity(0.20)
+        case .dawnIvory: return Color(red: 0.48, green: 0.36, blue: 0.22).opacity(0.20)
         }
     }
 
@@ -491,15 +536,15 @@ struct NeatPrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(gradient)
                     .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1.0) : 0.35)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(Color.white.opacity(isEnabled ? 0.22 : 0.05), lineWidth: 1)
             )
             .shadow(
@@ -514,25 +559,29 @@ struct NeatPrimaryButtonStyle: ButtonStyle {
 }
 
 struct NeatSecondaryButtonStyle: ButtonStyle {
+    var compact: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let h: CGFloat = compact ? 28 : 32
+        let r: CGFloat = compact ? 8 : 9
+        let theme = appearance.theme
         configuration.label
-            .font(.subheadline.weight(.medium))
+            .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
             .foregroundStyle(isEnabled ? .primary : .tertiary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, compact ? 10 : 12)
+            .frame(height: h)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(colorScheme == .dark
-                          ? Color.white.opacity(configuration.isPressed ? 0.14 : 0.08)
-                          : Color.black.opacity(configuration.isPressed ? 0.09 : 0.045))
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .fill(configuration.isPressed ? theme.controlHoverFillColor : theme.controlFillColor)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .strokeBorder(theme.controlBorderColor, lineWidth: 1)
             )
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.06), radius: 2.5, y: 1)
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(NeatTheme.snappySpring, value: configuration.isPressed)
     }

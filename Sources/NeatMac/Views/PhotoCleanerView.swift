@@ -1,14 +1,30 @@
 import AppKit
+import AVKit
 import NeatMacCore
 import SwiftUI
 
+private struct PhotoLightboxSession: Identifiable {
+    let id = UUID()
+    let photos: [PhotoItem]
+    let initialPhotoID: String
+    let group: SimilarPhotoGroup?
+}
+
+private struct PhotoMultiCompareSession: Identifiable {
+    let id = UUID()
+    let group: SimilarPhotoGroup
+    let initialPhotoIDs: [String]
+}
+
 struct PhotoCleanerView: View {
     @Bindable var state: AppState
-    @State private var inspectingPhoto: PhotoItem?
-    @State private var sideBySideGroup: SimilarPhotoGroup?
+    @State private var lightboxSession: PhotoLightboxSession?
+    @State private var multiCompareSession: PhotoMultiCompareSession?
+    @State private var compareSelectedIDs: [String] = []
     @State private var filterUnanalyzedOnly = false
-    @State private var showIgnoredPhotosSheet = false
     @State private var isErrorBannerHovered = false
+    @State private var expandedIgnoredGroupIDs: Set<String> = []
+    @State private var inspectingIgnoredID: String?
     @Environment(\.neatAppearance) private var appearance
 
     private let accent = NeatTheme.accent(for: .photoCleaner)
@@ -54,33 +70,46 @@ struct PhotoCleanerView: View {
         .sheet(isPresented: $state.showPhotoAISettingsSheet) {
             PhotoAISettingsSheet(state: state)
         }
-        .sheet(isPresented: $showIgnoredPhotosSheet) {
-            IgnoredPhotosManagerSheet(state: state)
-        }
-        .sheet(item: $inspectingPhoto) { photo in
+        .sheet(item: $lightboxSession) { session in
             PhotoLightboxSheet(
-                photo: photo,
-                group: state.selectedPhotoGroup,
+                photos: session.photos,
+                initialPhotoID: session.initialPhotoID,
+                group: session.group,
                 loader: state.photoCleanerEngine.imageLoader,
-                isMarkedForDeletion: state.selectedPhotoIDsForDeletion.contains(photo.id),
-                onToggleDeletion: {
-                    togglePhotoSelection(photo.id)
+                selectedDeletionIDs: state.selectedPhotoIDsForDeletion,
+                onToggleDeletion: { id in
+                    togglePhotoSelection(id)
                 },
-                onKeepOnlyThis: {
-                    if let group = state.selectedPhotoGroup {
-                        state.keepOnlyPhoto(photo.id, in: group)
+                onKeepOnlyThis: { id in
+                    if let group = session.group {
+                        state.keepOnlyPhoto(id, in: group)
+                    } else {
+                        state.selectedPhotoIDsForDeletion.remove(id)
                     }
                 }
             )
         }
-        .sheet(item: $sideBySideGroup) { group in
-            PhotoSideBySideSheet(
-                group: group,
+        .sheet(item: $multiCompareSession) { session in
+            PhotoMultiCompareSheet(
+                group: session.group,
+                initialPhotoIDs: session.initialPhotoIDs,
                 loader: state.photoCleanerEngine.imageLoader,
                 selectedDeletionIDs: state.selectedPhotoIDsForDeletion,
                 onToggleDeletion: { id in togglePhotoSelection(id) },
-                onKeepOnly: { id in state.keepOnlyPhoto(id, in: group) }
+                onKeepOnly: { id in state.keepOnlyPhoto(id, in: session.group) }
             )
+        }
+        .sheet(item: Binding(
+            get: { inspectingIgnoredID.map { IgnoredPreviewToken(id: $0) } },
+            set: { inspectingIgnoredID = $0?.id }
+        )) { token in
+            IgnoredPhotoPreviewSheet(
+                photoID: token.id,
+                loader: state.photoCleanerEngine.imageLoader
+            )
+        }
+        .onChange(of: state.selectedPhotoGroupID) { _, _ in
+            compareSelectedIDs = []
         }
         .alert(
             L10n.t("AI 选片用量预估确认", "AI Selection Usage Estimate"),
@@ -187,13 +216,10 @@ struct PhotoCleanerView: View {
                                     state.setActivePhotoAIProfile(profile.id)
                                     state.statusMessage = "已切换识图模型为「\(profile.name)」"
                                 } label: {
-                                    HStack {
-                                        Text("\(profile.name) · \(profile.model)")
-                                        if isActive {
-                                            Spacer()
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
+                                    Label(
+                                        "\(profile.name) · \(profile.model)",
+                                        systemImage: isActive ? "circle.inset.filled" : "circle"
+                                    )
                                 }
                             }
                         }
@@ -259,6 +285,7 @@ struct PhotoCleanerView: View {
                     QuickFolderMenuButton(
                         currentURL: state.photoLocalFolderURL,
                         accent: accent,
+                        compact: true,
                         panelTitle: "选择要扫描相似照片的文件夹"
                     ) { url in
                         state.photoLocalFolderURL = url
@@ -282,13 +309,10 @@ struct PhotoCleanerView: View {
                         Button {
                             state.photoScanOptions.albumIdentifier = nil
                         } label: {
-                            HStack {
-                                Text(L10n.t("全部照片", "All Photos"))
-                                if state.photoScanOptions.albumIdentifier == nil {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                L10n.t("全部照片", "All Photos"),
+                                systemImage: state.photoScanOptions.albumIdentifier == nil ? "circle.inset.filled" : "circle"
+                            )
                         }
                         if !state.photoAlbums.isEmpty {
                             Divider()
@@ -296,13 +320,10 @@ struct PhotoCleanerView: View {
                                 Button {
                                     state.photoScanOptions.albumIdentifier = album.id
                                 } label: {
-                                    HStack {
-                                        Text("\(album.title) (\(album.assetCount))")
-                                        if state.photoScanOptions.albumIdentifier == album.id {
-                                            Spacer()
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
+                                    Label(
+                                        "\(album.title) (\(album.assetCount))",
+                                        systemImage: state.photoScanOptions.albumIdentifier == album.id ? "circle.inset.filled" : "circle"
+                                    )
                                 }
                             }
                         }
@@ -320,13 +341,10 @@ struct PhotoCleanerView: View {
                         Button {
                             state.photoScanOptions.dateRange = range
                         } label: {
-                            HStack {
-                                Text(range.title)
-                                if state.photoScanOptions.dateRange == range {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                range.title,
+                                systemImage: state.photoScanOptions.dateRange == range ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }
@@ -342,13 +360,10 @@ struct PhotoCleanerView: View {
                         Button {
                             state.photoScanOptions.similarityPreset = preset
                         } label: {
-                            HStack {
-                                Text("\(L10n.t("相似度：", "Sim: "))\(preset.shortTitle)")
-                                if state.photoScanOptions.similarityPreset == preset {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                "\(L10n.t("相似度：", "Sim: "))\(preset.shortTitle)",
+                                systemImage: state.photoScanOptions.similarityPreset == preset ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }
@@ -364,13 +379,10 @@ struct PhotoCleanerView: View {
                         Button {
                             state.photoScanOptions.timeWindow = window
                         } label: {
-                            HStack {
-                                Text(window.title)
-                                if state.photoScanOptions.timeWindow == window {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                window.title,
+                                systemImage: state.photoScanOptions.timeWindow == window ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }
@@ -411,45 +423,25 @@ struct PhotoCleanerView: View {
                 }
 
                 Button {
-                    showIgnoredPhotosSheet = true
+                    withAnimation(NeatTheme.snappySpring) {
+                        state.activePhotoTab = (state.activePhotoTab == .ignored) ? .similar : .ignored
+                    }
                 } label: {
                     let count = state.ignoredPhotoGroups.count + state.ignoredPhotoItems.count
                     Label(count > 0 ? "已忽略 (\(count))" : "已忽略", systemImage: "eye.slash")
-                        .font(.caption.weight(.medium))
                         .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                 .fixedSize(horizontal: true, vertical: false)
-                .help("查看或恢复已标记为「不再提示」的照片组")
+                .help("切换到「已忽略」子页面查看缩略图或恢复扫描")
 
                 Button {
                     state.clearPhotoAICache()
                 } label: {
                     Label("清缓存", systemImage: "trash")
-                        .font(.caption.weight(.medium))
                         .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                 .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isAnalyzingPhotosWithAI)
                 .help("清空本地 AI 选片分析缓存，下次分析将重新请求大模型")
@@ -573,6 +565,31 @@ struct PhotoCleanerView: View {
                 .padding(.bottom, 24)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if !state.hasScannedPhotos && state.activePhotoTab == .ignored {
+            VStack(spacing: 10) {
+                HStack {
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.activePhotoTab = .similar
+                        }
+                    } label: {
+                        Label(L10n.t("返回扫描页", "Back"), systemImage: "chevron.left")
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                    Spacer()
+                    if !state.ignoredPhotoGroups.isEmpty || !state.ignoredPhotoItems.isEmpty {
+                        Button(L10n.t("清空全部忽略记录", "Clear All Ignored")) {
+                            state.clearAllIgnoredPhotos()
+                        }
+                        .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                    }
+                }
+                .padding(.horizontal, 20)
+
+                ignoredPhotosSubpage
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+            }
         } else if !state.hasScannedPhotos {
             NeatEmptyStateView(
                 icon: "photo.stack.fill",
@@ -648,24 +665,35 @@ struct PhotoCleanerView: View {
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
+                    } else if state.activePhotoTab == .ignored {
+                        if !state.ignoredPhotoGroups.isEmpty || !state.ignoredPhotoItems.isEmpty {
+                            Button(L10n.t("清空全部忽略记录", "Clear All Ignored")) {
+                                state.clearAllIgnoredPhotos()
+                            }
+                            .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                        }
                     } else if state.activePhotoTab != .similar {
                         let items = flatItems(for: state.activePhotoTab)
                         if !items.isEmpty {
                             Button(L10n.t("全选当前分类", "Select All")) {
                                 for item in items { state.selectedPhotoIDsForDeletion.insert(item.id) }
                             }
-                            .buttonStyle(NeatSecondaryButtonStyle())
+                            .buttonStyle(NeatSecondaryButtonStyle(compact: true))
 
                             Button(L10n.t("取消当前分类勾选", "Deselect Category")) {
                                 for item in items { state.selectedPhotoIDsForDeletion.remove(item.id) }
                             }
-                            .buttonStyle(NeatSecondaryButtonStyle())
+                            .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                         }
                     }
                 }
                 .padding(.horizontal, 20)
 
-                if state.activePhotoTab == .similar {
+                if state.activePhotoTab == .ignored {
+                    ignoredPhotosSubpage
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                } else if state.activePhotoTab == .similar {
                     if state.similarPhotoGroups.isEmpty {
                         NeatEmptyStateView(
                             icon: "checkmark.seal.fill",
@@ -739,16 +767,33 @@ struct PhotoCleanerView: View {
                     Spacer(minLength: 4)
 
                     if group.photos.count >= 2 {
+                        let validCompareIDs = compareSelectedIDs.filter { id in
+                            group.photos.contains(where: { $0.id == id })
+                        }
+                        let canCompare = validCompareIDs.count >= 2 && validCompareIDs.count <= 4
+                        let compareTitle: String = switch validCompareIDs.count {
+                        case 2: L10n.t("双图对比 (2)", "Compare (2)")
+                        case 3: L10n.t("三图对比 (3)", "Compare (3)")
+                        case 4: L10n.t("四图对比 (4)", "Compare (4)")
+                        default: L10n.t("并排对比", "Compare")
+                        }
                         Button {
-                            sideBySideGroup = group
+                            guard canCompare else { return }
+                            multiCompareSession = PhotoMultiCompareSession(group: group, initialPhotoIDs: validCompareIDs)
                         } label: {
-                            Label(L10n.t("并排对比", "Compare"), systemImage: "rectangle.split.2x1.fill")
-                                .lineLimit(1)
+                            Label(
+                                compareTitle,
+                                systemImage: validCompareIDs.count >= 3 ? "square.grid.2x2.fill" : "rectangle.split.2x1.fill"
+                            )
+                            .lineLimit(1)
                         }
                         .buttonStyle(NeatSecondaryButtonStyle())
                         .fixedSize(horizontal: true, vertical: false)
+                        .disabled(!canCompare)
                         .keyboardShortcut("c", modifiers: [])
-                        .help(L10n.t("左右双图同步缩放对比表情细节 (快捷键 C)", "Compare two photos side-by-side with synced zoom (C)"))
+                        .help(canCompare
+                              ? L10n.t("打开大屏并排/田字格对比视图（支持同步与单图独立缩放，快捷键 C）", "Open large multi-photo compare view (C)")
+                              : L10n.t("请先单击下方照片选择 2~4 张后再点击对比", "Click 2–4 photos below to enable side-by-side / 2×2 compare"))
                     }
 
                     if let recID = group.recommendedBestID {
@@ -855,7 +900,7 @@ struct PhotoCleanerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(NeatTheme.brandCoral.opacity(0.09), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else {
-                    Text("提示：当前已按本机清晰度与分辨率给出参考最佳；点击「AI 分析此组」或顶部「AI 一键挑最佳」可让大模型精细对比人物表情。")
+                    Text("提示：单击照片可选中 2~4 张后点击「并排对比」（支持双图与四图田字格）；双击或点击放大镜可全屏预览（支持 ←/→ 方向键切图）。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -874,6 +919,7 @@ struct PhotoCleanerView: View {
                         let isAIBest = group.aiResult?.bestPhotoID == photo.id
                         let isLocalBest = group.aiResult == nil && group.localBestPhotoID == photo.id
                         let eval = group.aiResult?.evaluations[photo.id]
+                        let compareOrder = compareSelectedIDs.firstIndex(of: photo.id).map { $0 + 1 }
 
                         PhotoComparisonCard(
                             index: idx + 1,
@@ -881,9 +927,14 @@ struct PhotoCleanerView: View {
                             isMarkedForDeletion: isMarkedDelete,
                             isAIBest: isAIBest,
                             isLocalBest: isLocalBest,
+                            compareOrder: compareOrder,
+                            isCompareSelectable: true,
                             evaluation: eval,
                             loader: state.photoCleanerEngine.imageLoader,
                             accent: accent,
+                            onToggleCompare: {
+                                toggleCompareSelection(photo.id, in: group)
+                            },
                             onToggleDeletion: {
                                 togglePhotoSelection(photo.id)
                             },
@@ -891,7 +942,11 @@ struct PhotoCleanerView: View {
                                 state.keepOnlyPhoto(photo.id, in: group)
                             },
                             onInspect: {
-                                inspectingPhoto = photo
+                                lightboxSession = PhotoLightboxSession(
+                                    photos: group.photos,
+                                    initialPhotoID: photo.id,
+                                    group: group
+                                )
                             }
                         )
                     }
@@ -956,12 +1011,13 @@ struct PhotoCleanerView: View {
         case .screenshots: return state.screenshotPhotos.count
         case .blurry: return state.blurryPhotos.count
         case .largeVideos: return state.largeVideoItems.count
+        case .ignored: return state.ignoredPhotoGroups.count + state.ignoredPhotoItems.count
         }
     }
 
     private func flatItems(for tab: PhotoCleanupTab) -> [PhotoItem] {
         switch tab {
-        case .similar: return []
+        case .similar, .ignored: return []
         case .screenshots: return state.screenshotPhotos
         case .blurry: return state.blurryPhotos
         case .largeVideos: return state.largeVideoItems
@@ -1003,6 +1059,8 @@ struct PhotoCleanerView: View {
                             isMarkedForDeletion: isMarkedDelete,
                             isAIBest: false,
                             isLocalBest: false,
+                            compareOrder: nil,
+                            isCompareSelectable: false,
                             evaluation: tab == .blurry
                                 ? PhotoEvaluationItem(
                                     photoID: item.id,
@@ -1013,6 +1071,7 @@ struct PhotoCleanerView: View {
                                 : nil,
                             loader: state.photoCleanerEngine.imageLoader,
                             accent: accent,
+                            onToggleCompare: nil,
                             onToggleDeletion: {
                                 togglePhotoSelection(item.id)
                             },
@@ -1020,7 +1079,11 @@ struct PhotoCleanerView: View {
                                 state.selectedPhotoIDsForDeletion.remove(item.id)
                             },
                             onInspect: {
-                                inspectingPhoto = item
+                                lightboxSession = PhotoLightboxSession(
+                                    photos: items,
+                                    initialPhotoID: item.id,
+                                    group: nil
+                                )
                             }
                         )
                     }
@@ -1030,7 +1093,193 @@ struct PhotoCleanerView: View {
         }
     }
 
+    // MARK: - Ignored Photos Subpage (with Aspect-Fit Thumbnails)
+
+    @ViewBuilder
+    private var ignoredPhotosSubpage: some View {
+        if state.ignoredPhotoGroups.isEmpty && state.ignoredPhotoItems.isEmpty {
+            NeatEmptyStateView(
+                icon: "checkmark.shield",
+                title: L10n.t("暂无已忽略照片", "No Ignored Photos"),
+                subtitle: L10n.t("在相似照片组点击「不再提示」后，该组缩略图会保存在这里，后续扫描将自动跳过；随时可点击「恢复扫描」。", "Groups marked as Ignore appear here with thumbnails and are skipped in future scans until restored."),
+                accent: accent
+            )
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !state.ignoredPhotoGroups.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L10n.t("已忽略的相似照片组（\(state.ignoredPhotoGroups.count) 组）", "Ignored Similar Groups (\(state.ignoredPhotoGroups.count))"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+
+                            ForEach(state.ignoredPhotoGroups) { group in
+                                let isExpanded = expandedIgnoredGroupIDs.contains(group.id)
+                                let visibleCount = isExpanded ? group.photoIDs.count : min(6, group.photoIDs.count)
+                                let overflowCount = max(0, group.photoIDs.count - visibleCount)
+
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "photo.stack.fill")
+                                            .foregroundStyle(accent)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(group.displayTitle)
+                                                .font(.subheadline.weight(.semibold))
+                                                .lineLimit(1)
+                                            Text("\(group.photoIDs.count) 张照片 · 忽略于 \(Self.dateFormatter.string(from: group.createdAt))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if group.photoIDs.count > 6 {
+                                            Button(isExpanded ? L10n.t("收起", "Collapse") : L10n.t("展开全部 (\(group.photoIDs.count))", "Show All (\(group.photoIDs.count))")) {
+                                                withAnimation(NeatTheme.snappySpring) {
+                                                    if isExpanded {
+                                                        expandedIgnoredGroupIDs.remove(group.id)
+                                                    } else {
+                                                        expandedIgnoredGroupIDs.insert(group.id)
+                                                    }
+                                                }
+                                            }
+                                            .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                                        }
+                                        Button(L10n.t("恢复扫描", "Restore")) {
+                                            withAnimation(NeatTheme.snappySpring) {
+                                                state.restoreIgnoredPhotoGroup(id: group.id)
+                                            }
+                                        }
+                                        .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                                    }
+
+                                    // Aspect-fit thumbnail strip (96x96 frames, up to 6 visible by default)
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 8) {
+                                            ForEach(Array(group.photoIDs.prefix(visibleCount)), id: \.self) { pid in
+                                                AsyncPhotoIDThumbnailView(
+                                                    photoID: pid,
+                                                    maxDimension: 260,
+                                                    loader: state.photoCleanerEngine.imageLoader
+                                                )
+                                                .frame(width: 96, height: 96)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+                                                )
+                                                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                .onTapGesture {
+                                                    inspectingIgnoredID = pid
+                                                }
+                                                .help(L10n.t("点击查看大图", "Click to preview"))
+                                            }
+
+                                            if overflowCount > 0 {
+                                                Button {
+                                                    withAnimation(NeatTheme.snappySpring) {
+                                                        _ = expandedIgnoredGroupIDs.insert(group.id)
+                                                    }
+                                                } label: {
+                                                    VStack(spacing: 4) {
+                                                        Text("+\(overflowCount)")
+                                                            .font(.title3.bold().monospacedDigit())
+                                                            .foregroundStyle(accent)
+                                                        Text(L10n.t("展开查看", "More"))
+                                                            .font(.caption2)
+                                                            .foregroundStyle(.secondary)
+                                                    }
+                                                    .frame(width: 84, height: 96)
+                                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                            .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                                                    )
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(12)
+                                .neatCard(cornerRadius: 13)
+                            }
+                        }
+                    }
+
+                    if !state.ignoredPhotoItems.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L10n.t("已忽略的单张照片（\(state.ignoredPhotoItems.count) 张）", "Ignored Single Photos (\(state.ignoredPhotoItems.count))"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 156, maximum: 210), spacing: 12)],
+                                spacing: 12
+                            ) {
+                                ForEach(state.ignoredPhotoItems) { item in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        AsyncPhotoIDThumbnailView(
+                                            photoID: item.id,
+                                            maxDimension: 320,
+                                            loader: state.photoCleanerEngine.imageLoader
+                                        )
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 135)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .onTapGesture {
+                                            inspectingIgnoredID = item.id
+                                        }
+
+                                        Text(item.displayName)
+                                            .font(.caption.weight(.medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+
+                                        HStack {
+                                            Text(Self.dateFormatter.string(from: item.createdAt))
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                            Spacer()
+                                            Button(L10n.t("恢复", "Restore")) {
+                                                withAnimation(NeatTheme.snappySpring) {
+                                                    state.restoreIgnoredPhotoItem(id: item.id)
+                                                }
+                                            }
+                                            .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                                        }
+                                    }
+                                    .padding(10)
+                                    .neatCard(cornerRadius: 12)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
     // MARK: - Helpers
+
+    private func toggleCompareSelection(_ id: String, in group: SimilarPhotoGroup) {
+        // Keep only IDs belonging to current group
+        var current = compareSelectedIDs.filter { existing in
+            group.photos.contains(where: { $0.id == existing })
+        }
+        withAnimation(NeatTheme.snappySpring) {
+            if let idx = current.firstIndex(of: id) {
+                current.remove(at: idx)
+            } else {
+                if current.count >= 4 {
+                    state.statusMessage = L10n.t("最多同时选择 4 张照片进行对比", "You can select up to 4 photos to compare")
+                    return
+                }
+                current.append(id)
+            }
+            compareSelectedIDs = current
+        }
+    }
 
     private func togglePhotoSelection(_ id: String) {
         withAnimation(NeatTheme.snappySpring) {
@@ -1133,21 +1382,40 @@ private struct PhotoComparisonCard: View {
     let isMarkedForDeletion: Bool
     let isAIBest: Bool
     let isLocalBest: Bool
+    let compareOrder: Int?
+    let isCompareSelectable: Bool
     let evaluation: PhotoEvaluationItem?
     let loader: PhotoImageLoader
     let accent: Color
+    let onToggleCompare: (() -> Void)?
     let onToggleDeletion: () -> Void
     let onKeepOnlyThis: () -> Void
     let onInspect: () -> Void
 
     var body: some View {
+        let isCompareSelected = compareOrder != nil
         VStack(alignment: .leading, spacing: 8) {
-            // Thumbnail with overlay badges
-            AsyncPhotoThumbnailView(photo: photo, maxDimension: 480, loader: loader)
+            // Thumbnail with original aspect ratio (never cropped) + overlay badges
+            AsyncPhotoThumbnailView(photo: photo, maxDimension: 520, loader: loader)
                 .frame(maxWidth: .infinity)
-                .frame(height: 185)
-                .background(Color.black.opacity(0.08))
+                .frame(height: 210)
                 .opacity(isMarkedForDeletion ? 0.65 : 1.0)
+                .overlay {
+                    if photo.isVideo {
+                        ZStack {
+                            Circle()
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 44, height: 44)
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .offset(x: 1.5)
+                        }
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                        .allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .top) {
                     // Top badges
                     HStack(spacing: 6) {
@@ -1174,6 +1442,16 @@ private struct PhotoComparisonCard: View {
                         }
 
                         Spacer(minLength: 4)
+
+                        if let compareOrder {
+                            Label("对比 #\(compareOrder)", systemImage: "checkmark.circle.fill")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(accent, in: Capsule())
+                                .shadow(color: accent.opacity(0.45), radius: 4, y: 1)
+                        }
 
                         if let score = evaluation?.score {
                             Text("\(Int(score.rounded())) 分")
@@ -1234,19 +1512,33 @@ private struct PhotoComparisonCard: View {
                         }
                         Spacer()
                         Button(action: onInspect) {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            Image(systemName: photo.isVideo ? "play.rectangle.fill" : "arrow.up.left.and.arrow.down.right")
                                 .font(.caption2.weight(.semibold))
-                                .padding(6)
+                                .padding(6.5)
                                 .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
                         }
                         .buttonStyle(.plain)
-                        .help(L10n.t("放大查看表情细节", "Inspect full resolution"))
+                        .help(photo.isVideo ? L10n.t("预览播放视频", "Play video preview") : L10n.t("全屏放大预览（支持 ←/→ 切图）", "Inspect full resolution (←/→ to navigate)"))
                     }
                     .padding(8)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isCompareSelected ? accent.opacity(0.85) : Color.primary.opacity(0.06), lineWidth: isCompareSelected ? 2 : 0.8)
+                )
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .onTapGesture(perform: onInspect)
+                .onTapGesture(count: 2) {
+                    onInspect()
+                }
+                .onTapGesture(count: 1) {
+                    if isCompareSelectable, let onToggleCompare {
+                        onToggleCompare()
+                    } else {
+                        onInspect()
+                    }
+                }
 
             // Metadata & AI evaluation note
             VStack(alignment: .leading, spacing: 4) {
@@ -1317,13 +1609,13 @@ private struct PhotoComparisonCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .neatCard(
             cornerRadius: 14,
-            isHighlighted: isAIBest || isMarkedForDeletion,
-            accent: isMarkedForDeletion ? NeatTheme.brandCoral : NeatTheme.brandEmerald
+            isHighlighted: isCompareSelected || isAIBest || isMarkedForDeletion,
+            accent: isCompareSelected ? accent : (isMarkedForDeletion ? NeatTheme.brandCoral : NeatTheme.brandEmerald)
         )
     }
 }
 
-// MARK: - Async Thumbnail Renderer
+// MARK: - Async Thumbnail Renderers (Original Aspect Ratio)
 
 private struct AsyncPhotoThumbnailView: View {
     let photo: PhotoItem
@@ -1332,16 +1624,54 @@ private struct AsyncPhotoThumbnailView: View {
 
     @State private var image: NSImage?
     @State private var isLoading = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Rectangle()
-            .fill(Color.primary.opacity(0.05))
+            .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.055))
             .overlay {
                 if let image {
                     Image(nsImage: image)
                         .resizable()
                         .interpolation(.high)
-                        .scaledToFill()
+                        .scaledToFit()
+                } else if isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: photo.isVideo ? "video" : "photo")
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .task(id: "\(photo.id)-\(maxDimension)") {
+                isLoading = true
+                if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: maxDimension, allowNetwork: true) {
+                    image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                }
+                isLoading = false
+            }
+    }
+}
+
+private struct AsyncPhotoIDThumbnailView: View {
+    let photoID: String
+    let maxDimension: Int
+    let loader: PhotoImageLoader
+
+    @State private var image: NSImage?
+    @State private var isLoading = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Rectangle()
+            .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.055))
+            .overlay {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
                 } else if isLoading {
                     ProgressView().controlSize(.small)
                 } else {
@@ -1351,25 +1681,23 @@ private struct AsyncPhotoThumbnailView: View {
             }
             .clipped()
             .contentShape(Rectangle())
-            .task(id: "\(photo.id)-\(maxDimension)") {
-            isLoading = true
-            if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: maxDimension, allowNetwork: true) {
-                image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            .task(id: "\(photoID)-\(maxDimension)") {
+                isLoading = true
+                if let cg = await loader.loadCGImage(forPhotoID: photoID, maxPixelDimension: maxDimension, allowNetwork: true) {
+                    image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                }
+                isLoading = false
             }
-            isLoading = false
-        }
     }
 }
 
-// MARK: - High-Res Expression Inspection Lightbox
+private struct IgnoredPreviewToken: Identifiable {
+    let id: String
+}
 
-private struct PhotoLightboxSheet: View {
-    let photo: PhotoItem
-    let group: SimilarPhotoGroup?
+private struct IgnoredPhotoPreviewSheet: View {
+    let photoID: String
     let loader: PhotoImageLoader
-    let isMarkedForDeletion: Bool
-    let onToggleDeletion: () -> Void
-    let onKeepOnlyThis: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var image: NSImage?
@@ -1377,30 +1705,14 @@ private struct PhotoLightboxSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(photo.filename)
-                        .font(.headline)
-                    Text("\(photo.resolutionText) · \(ByteFormat.string(from: photo.fileSize))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(L10n.t("已忽略照片预览", "Ignored Photo Preview"))
+                    .font(.headline)
                 Spacer()
-                Button(isMarkedForDeletion ? "取消待清理（改为保留）" : "标记为待清理") {
-                    onToggleDeletion()
-                    dismiss()
-                }
-                .buttonStyle(NeatSecondaryButtonStyle())
-
-                Button("本组仅保留此张") {
-                    onKeepOnlyThis()
-                    dismiss()
-                }
-                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
-
-                Button("关闭") { dismiss() }
+                Button(L10n.t("关闭", "Close")) { dismiss() }
                     .buttonStyle(NeatSecondaryButtonStyle())
+                    .keyboardShortcut(.escape, modifiers: [])
             }
-            .padding(16)
+            .padding(14)
 
             Divider()
 
@@ -1412,25 +1724,283 @@ private struct PhotoLightboxSheet: View {
                         .aspectRatio(contentMode: .fit)
                         .padding(16)
                 } else {
-                    ProgressView("正在加载高清预览图…")
+                    ProgressView(L10n.t("正在加载高清预览图…", "Loading preview…"))
                         .foregroundStyle(.white)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 900, height: 680)
-        .task(id: photo.id) {
-            let targetDim = photo.isCloudAsset ? 1800 : 0
-            if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: targetDim, allowNetwork: true) {
+        .frame(width: 960, height: 700)
+        .task(id: photoID) {
+            if let cg = await loader.loadCGImage(forPhotoID: photoID, maxPixelDimension: 1800, allowNetwork: true) {
                 image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
         }
     }
 }
 
-// MARK: - Side-by-Side Synchronized Zoom Comparison Sheet
+// MARK: - High-Res Photo & Video Inspection Lightbox (Keyboard ←/→ Navigation)
 
-private struct PhotoSideBySideSheet: View {
+private struct PhotoLightboxSheet: View {
+    let photos: [PhotoItem]
+    let group: SimilarPhotoGroup?
+    let loader: PhotoImageLoader
+    let selectedDeletionIDs: Set<String>
+    let onToggleDeletion: (String) -> Void
+    let onKeepOnlyThis: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var currentIndex: Int
+    @State private var image: NSImage?
+    @State private var player: AVPlayer?
+    @State private var isLoadingMedia = false
+
+    init(
+        photos: [PhotoItem],
+        initialPhotoID: String,
+        group: SimilarPhotoGroup?,
+        loader: PhotoImageLoader,
+        selectedDeletionIDs: Set<String>,
+        onToggleDeletion: @escaping (String) -> Void,
+        onKeepOnlyThis: @escaping (String) -> Void
+    ) {
+        self.photos = photos
+        self.group = group
+        self.loader = loader
+        self.selectedDeletionIDs = selectedDeletionIDs
+        self.onToggleDeletion = onToggleDeletion
+        self.onKeepOnlyThis = onKeepOnlyThis
+        let idx = photos.firstIndex(where: { $0.id == initialPhotoID }) ?? 0
+        self._currentIndex = State(initialValue: idx)
+    }
+
+    private var currentPhoto: PhotoItem? {
+        guard photos.indices.contains(currentIndex) else { return nil }
+        return photos[currentIndex]
+    }
+
+    private var canGoPrev: Bool { currentIndex > 0 }
+    private var canGoNext: Bool { currentIndex < photos.count - 1 }
+
+    var body: some View {
+        let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let sheetWidth = max(920, min(screen.width * 0.84, 1280))
+        let sheetHeight = max(680, min(screen.height * 0.84, 860))
+
+        VStack(spacing: 0) {
+            // Header toolbar
+            HStack(spacing: 10) {
+                if let photo = currentPhoto {
+                    if photos.count > 1 {
+                        Text("\(currentIndex + 1) / \(photos.count)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(NeatTheme.accent(for: .photoCleaner).opacity(0.16), in: Capsule())
+                            .foregroundStyle(NeatTheme.accent(for: .photoCleaner))
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(photo.filename)
+                                .font(.headline)
+                                .lineLimit(1)
+                            if photo.isVideo, let dur = photo.durationText {
+                                NeatBadgePill(text: dur, color: NeatTheme.brandIndigo, icon: "video.fill")
+                            }
+                        }
+                        Text("\(photo.resolutionText) · \(ByteFormat.string(from: photo.fileSize))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    let marked = selectedDeletionIDs.contains(photo.id)
+                    Button {
+                        onToggleDeletion(photo.id)
+                    } label: {
+                        Label(
+                            marked ? L10n.t("改为保留", "Keep") : L10n.t("标记待清理", "Mark Delete"),
+                            systemImage: marked ? "checkmark.circle.fill" : "trash"
+                        )
+                        .foregroundStyle(marked ? NeatTheme.brandEmerald : NeatTheme.brandCoral)
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+
+                    if group != nil {
+                        Button(L10n.t("本组仅留此张", "Keep Only This")) {
+                            onKeepOnlyThis(photo.id)
+                        }
+                        .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
+                    }
+                } else {
+                    Spacer()
+                }
+
+                Button(L10n.t("关闭", "Close")) {
+                    player?.pause()
+                    dismiss()
+                }
+                .buttonStyle(NeatSecondaryButtonStyle())
+                .keyboardShortcut(.escape, modifiers: [])
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            // Main Media Stage (Image or Video) + Left/Right Navigation Overlays
+            ZStack {
+                Color.black.opacity(0.94)
+
+                if let photo = currentPhoto {
+                    if photo.isVideo {
+                        if let player {
+                            VideoPlayer(player: player)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            ProgressView(L10n.t("正在加载视频…", "Loading video…"))
+                                .foregroundStyle(.white)
+                        }
+                    } else if let image {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .padding(16)
+                    } else {
+                        ProgressView(L10n.t("正在加载高清预览图…", "Loading full-res preview…"))
+                            .foregroundStyle(.white)
+                    }
+                }
+
+                // Floating Left / Right navigation arrows
+                if photos.count > 1 {
+                    HStack {
+                        Button {
+                            step(-1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                        .disabled(!canGoPrev)
+                        .opacity(canGoPrev ? 0.92 : 0.25)
+                        .padding(.leading, 14)
+                        .help(L10n.t("上一张 (←)", "Previous (←)"))
+
+                        Spacer()
+
+                        Button {
+                            step(1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                        .disabled(!canGoNext)
+                        .opacity(canGoNext ? 0.92 : 0.25)
+                        .padding(.trailing, 14)
+                        .help(L10n.t("下一张 (→)", "Next (→)"))
+                    }
+                    .padding(.vertical, 60)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Bottom Filmstrip for quick jumping
+            if photos.count > 1 && photos.count <= 24 {
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(photos.enumerated()), id: \.element.id) { idx, item in
+                                let isCurrent = idx == currentIndex
+                                let isMarked = selectedDeletionIDs.contains(item.id)
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        currentIndex = idx
+                                    }
+                                } label: {
+                                    AsyncPhotoThumbnailView(photo: item, maxDimension: 140, loader: loader)
+                                        .frame(width: 58, height: 58)
+                                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .strokeBorder(
+                                                    isCurrent ? NeatTheme.accent(for: .photoCleaner) : (isMarked ? NeatTheme.brandCoral.opacity(0.75) : Color.primary.opacity(0.12)),
+                                                    lineWidth: isCurrent ? 2.2 : 1
+                                                )
+                                        )
+                                        .opacity(isCurrent ? 1.0 : 0.72)
+                                }
+                                .buttonStyle(.plain)
+                                .id(idx)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    }
+                    .onChange(of: currentIndex) { _, newIdx in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(newIdx, anchor: .center)
+                        }
+                    }
+                }
+                .background(.ultraThinMaterial)
+            }
+        }
+        .frame(width: sheetWidth, height: sheetHeight)
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+        .task(id: currentPhoto?.id) {
+            player?.pause()
+            player = nil
+            image = nil
+            guard let photo = currentPhoto else { return }
+            isLoadingMedia = true
+            defer { isLoadingMedia = false }
+
+            if photo.isVideo {
+                if let playerItem = await loader.loadAVPlayerItem(for: photo) {
+                    let avPlayer = AVPlayer(playerItem: playerItem)
+                    player = avPlayer
+                    avPlayer.play()
+                }
+            } else {
+                let targetDim = photo.isCloudAsset ? 1800 : 0
+                if let cg = await loader.loadCGImage(for: photo, maxPixelDimension: targetDim, allowNetwork: true) {
+                    image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                }
+            }
+        }
+    }
+
+    private func step(_ delta: Int) {
+        let next = max(0, min(photos.count - 1, currentIndex + delta))
+        if next != currentIndex {
+            withAnimation(.easeOut(duration: 0.14)) {
+                currentIndex = next
+            }
+        }
+    }
+}
+
+// MARK: - Multi-Photo (2 Side-by-Side / 3–4 Grid 2x2) Compare Sheet with Synced & Per-Photo Zoom
+
+private struct PhotoMultiCompareSheet: View {
     let group: SimilarPhotoGroup
     let loader: PhotoImageLoader
     let selectedDeletionIDs: Set<String>
@@ -1438,16 +2008,17 @@ private struct PhotoSideBySideSheet: View {
     let onKeepOnly: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var leftIndex: Int
-    @State private var rightIndex: Int
-    @State private var leftImage: NSImage?
-    @State private var rightImage: NSImage?
-    @State private var zoomScale: CGFloat = 1.0
-    @State private var panOffset: CGSize = .zero
-    @State private var dragStartOffset: CGSize = .zero
+    @State private var slotIndices: [Int]
+    @State private var slotImages: [Int: NSImage] = [:]
+    @State private var globalZoomScale: CGFloat = 1.0
+    @State private var globalPanOffset: CGSize = .zero
+    @State private var individualZooms: [Int: CGFloat] = [:]
+    @State private var individualPans: [Int: CGSize] = [:]
+    @State private var individualDragStarts: [Int: CGSize] = [:]
 
     init(
         group: SimilarPhotoGroup,
+        initialPhotoIDs: [String],
         loader: PhotoImageLoader,
         selectedDeletionIDs: Set<String>,
         onToggleDeletion: @escaping (String) -> Void,
@@ -1459,32 +2030,49 @@ private struct PhotoSideBySideSheet: View {
         self.onToggleDeletion = onToggleDeletion
         self.onKeepOnly = onKeepOnly
 
-        if let bestID = group.recommendedBestID,
-           let bestIdx = group.photos.firstIndex(where: { $0.id == bestID }) {
-            self._leftIndex = State(initialValue: bestIdx)
-            self._rightIndex = State(initialValue: (bestIdx == 0 && group.photos.count > 1) ? 1 : 0)
-        } else {
-            self._leftIndex = State(initialValue: 0)
-            self._rightIndex = State(initialValue: min(1, max(0, group.photos.count - 1)))
+        var resolved: [Int] = initialPhotoIDs.compactMap { id in
+            group.photos.firstIndex(where: { $0.id == id })
         }
+        if resolved.count < 2 {
+            resolved = Array(0..<min(2, group.photos.count))
+        }
+        if resolved.count > 4 {
+            resolved = Array(resolved.prefix(4))
+        }
+        self._slotIndices = State(initialValue: resolved)
     }
 
-    private var leftPhoto: PhotoItem? {
-        guard group.photos.indices.contains(leftIndex) else { return nil }
-        return group.photos[leftIndex]
+    private var isFourGrid: Bool {
+        slotIndices.count >= 3
     }
 
-    private var rightPhoto: PhotoItem? {
-        guard group.photos.indices.contains(rightIndex) else { return nil }
-        return group.photos[rightIndex]
+    private var hasAnyZoomOrPan: Bool {
+        globalZoomScale > 1.0
+            || globalPanOffset != .zero
+            || individualZooms.values.contains(where: { $0 != 1.0 })
+            || individualPans.values.contains(where: { $0 != .zero })
     }
 
     var body: some View {
+        let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let sheetWidth = max(1180, min(screen.width * 0.92, 1520))
+        let sheetHeight = max(760, min(screen.height * 0.88, 960))
+
         VStack(spacing: 0) {
-            // Top Controls
+            // Top Controls Bar
             HStack(spacing: 12) {
-                Label(L10n.t("双图同步缩放对比", "Side-by-Side Synced Compare"), systemImage: "rectangle.split.2x1.fill")
-                    .font(.headline)
+                Label(
+                    isFourGrid
+                        ? L10n.t("田字格多图对比（\(slotIndices.count) 张）", "2×2 Multi-Photo Compare (\(slotIndices.count))")
+                        : L10n.t("双图同步缩放对比", "Side-by-Side Synced Compare"),
+                    systemImage: isFourGrid ? "square.grid.2x2.fill" : "rectangle.split.2x1.fill"
+                )
+                .font(.headline)
+
+                Text(L10n.t("支持全局同步缩放，也可在每张图上独立放大/双击 2.5× 拖动查看细节", "Synced zoom + per-photo zoom & double-click 2.5×"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
 
                 Spacer()
 
@@ -1492,25 +2080,28 @@ private struct PhotoSideBySideSheet: View {
                     Text(L10n.t("同步缩放", "Sync Zoom"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Slider(value: $zoomScale, in: 1.0...4.0, step: 0.25)
-                        .frame(width: 140)
-                    Text(String(format: "%.1f×", zoomScale))
+                    Slider(value: $globalZoomScale, in: 1.0...5.0, step: 0.25)
+                        .frame(width: 145)
+                    Text(String(format: "%.1f×", globalZoomScale))
                         .font(.caption.monospacedDigit())
                         .frame(width: 34)
-                    if zoomScale > 1.0 || panOffset != .zero {
-                        Button(L10n.t("重置", "Reset")) {
+                    if hasAnyZoomOrPan {
+                        Button(L10n.t("全部重置", "Reset All")) {
                             withAnimation(NeatTheme.snappySpring) {
-                                zoomScale = 1.0
-                                panOffset = .zero
-                                dragStartOffset = .zero
+                                globalZoomScale = 1.0
+                                globalPanOffset = .zero
+                                individualZooms = [:]
+                                individualPans = [:]
+                                individualDragStarts = [:]
                             }
                         }
-                        .buttonStyle(NeatSecondaryButtonStyle())
+                        .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                     }
                 }
 
                 Button(L10n.t("关闭", "Close")) { dismiss() }
                     .buttonStyle(NeatSecondaryButtonStyle())
+                    .keyboardShortcut(.escape, modifiers: [])
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
@@ -1518,66 +2109,128 @@ private struct PhotoSideBySideSheet: View {
 
             Divider()
 
-            // Split Panes
-            HStack(spacing: 2) {
-                comparePane(
-                    selection: $leftIndex,
-                    image: leftImage,
-                    photo: leftPhoto,
-                    sideLabel: L10n.t("左图", "Left")
-                )
-                comparePane(
-                    selection: $rightIndex,
-                    image: rightImage,
-                    photo: rightPhoto,
-                    sideLabel: L10n.t("右图", "Right")
-                )
-            }
-            .background(Color.black.opacity(0.92))
-        }
-        .frame(width: 1080, height: 720)
-        .task(id: leftPhoto?.id) {
-            leftImage = nil
-            guard let photo = leftPhoto else { return }
-            var cg = await loader.loadCGImage(for: photo, maxPixelDimension: 1600, allowNetwork: true)
-            if cg == nil {
-                cg = await loader.loadCGImage(for: photo, maxPixelDimension: 800, allowNetwork: true)
-            }
-            if let cg {
-                leftImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-            }
-        }
-        .task(id: rightPhoto?.id) {
-            rightImage = nil
-            guard let photo = rightPhoto else { return }
-            var cg = await loader.loadCGImage(for: photo, maxPixelDimension: 1600, allowNetwork: true)
-            if cg == nil {
-                cg = await loader.loadCGImage(for: photo, maxPixelDimension: 800, allowNetwork: true)
-            }
-            if let cg {
-                rightImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-            }
-        }
-    }
-
-    private func comparePane(
-        selection: Binding<Int>,
-        image: NSImage?,
-        photo: PhotoItem?,
-        sideLabel: String
-    ) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Picker(sideLabel, selection: selection) {
-                    ForEach(Array(group.photos.enumerated()), id: \.offset) { idx, item in
-                        let bestTag = group.recommendedBestID == item.id ? " ★" : ""
-                        Text("#\(idx + 1) \(item.filename)\(bestTag)").tag(idx)
+            // Dynamic 2-Split or 2x2 Grid Layout
+            if !isFourGrid {
+                HStack(spacing: 2) {
+                    ForEach(0..<slotIndices.count, id: \.self) { slot in
+                        compareCell(slot: slot)
                     }
                 }
-                .labelsHidden()
-                .frame(maxWidth: 260)
+                .background(Color.black.opacity(0.94))
+            } else {
+                VStack(spacing: 2) {
+                    HStack(spacing: 2) {
+                        compareCell(slot: 0)
+                        compareCell(slot: 1)
+                    }
+                    HStack(spacing: 2) {
+                        compareCell(slot: 2)
+                        if slotIndices.count > 3 {
+                            compareCell(slot: 3)
+                        } else {
+                            ZStack {
+                                Color.black.opacity(0.86)
+                                Text(L10n.t("已选 3 张对比", "3 Photos Selected"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                }
+                .background(Color.black.opacity(0.94))
+            }
+        }
+        .frame(width: sheetWidth, height: sheetHeight)
+    }
 
-                Spacer()
+    private func compareCell(slot: Int) -> some View {
+        let photoIdx = slotIndices.indices.contains(slot) ? slotIndices[slot] : 0
+        let photo: PhotoItem? = group.photos.indices.contains(photoIdx) ? group.photos[photoIdx] : nil
+        let localZoom = individualZooms[slot] ?? 1.0
+        let effectiveZoom = max(1.0, min(6.0, globalZoomScale * localZoom))
+        let localPan = individualPans[slot] ?? .zero
+        let totalPan = CGSize(
+            width: globalPanOffset.width + localPan.width,
+            height: globalPanOffset.height + localPan.height
+        )
+
+        return VStack(spacing: 0) {
+            // Cell Header Bar
+            HStack(spacing: 6) {
+                let currentLabel: String = {
+                    guard let photo else { return "—" }
+                    let bestTag = group.recommendedBestID == photo.id ? " ★" : ""
+                    return "#\(photoIdx + 1) \(photo.filename)\(bestTag)"
+                }()
+
+                NeatDropdownButton(
+                    title: currentLabel,
+                    compact: true,
+                    maxTitleWidth: isFourGrid ? 190 : 250
+                ) {
+                    ForEach(Array(group.photos.enumerated()), id: \.offset) { idx, item in
+                        let bestTag = group.recommendedBestID == item.id ? " ★" : ""
+                        Button {
+                            slotIndices[slot] = idx
+                        } label: {
+                            Label(
+                                "#\(idx + 1) \(item.filename)\(bestTag)",
+                                systemImage: idx == photoIdx ? "circle.inset.filled" : "circle"
+                            )
+                        }
+                    }
+                }
+
+                // Per-photo independent zoom controls
+                HStack(spacing: 3) {
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            let next = max(1.0, localZoom - 0.5)
+                            individualZooms[slot] = next
+                            if next == 1.0 && globalZoomScale == 1.0 {
+                                individualPans[slot] = .zero
+                                individualDragStarts[slot] = .zero
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(localZoom <= 1.0)
+
+                    Text(String(format: "%.1f×", effectiveZoom))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(localZoom > 1.0 ? NeatTheme.accent(for: .photoCleaner) : .secondary)
+                        .frame(width: 32)
+                        .onTapGesture {
+                            withAnimation(NeatTheme.snappySpring) {
+                                individualZooms[slot] = 1.0
+                                individualPans[slot] = .zero
+                                individualDragStarts[slot] = .zero
+                            }
+                        }
+                        .help(L10n.t("点击重置此图独立缩放", "Reset this photo's zoom"))
+
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            individualZooms[slot] = min(5.0, localZoom + 0.5)
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(localZoom >= 5.0)
+                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(Color.primary.opacity(0.07), in: Capsule())
+
+                Spacer(minLength: 4)
 
                 if let photo {
                     let marked = selectedDeletionIDs.contains(photo.id)
@@ -1590,28 +2243,30 @@ private struct PhotoSideBySideSheet: View {
                         )
                         .foregroundStyle(marked ? NeatTheme.brandEmerald : NeatTheme.brandCoral)
                     }
-                    .buttonStyle(NeatSecondaryButtonStyle())
+                    .buttonStyle(NeatSecondaryButtonStyle(compact: true))
 
                     Button(L10n.t("仅留此张", "Keep Only")) {
                         onKeepOnly(photo.id)
                         dismiss()
                     }
-                    .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
+                    .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                 }
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             .background(.regularMaterial)
             .zIndex(5)
 
+            // Image Stage
             GeometryReader { geo in
                 ZStack {
                     Color.black
-                    if let image {
-                        Image(nsImage: image)
+                    if let img = slotImages[slot] {
+                        Image(nsImage: img)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .scaleEffect(zoomScale)
-                            .offset(panOffset)
+                            .scaleEffect(effectiveZoom)
+                            .offset(totalPan)
                             .frame(width: geo.size.width, height: geo.size.height)
                     } else {
                         ProgressView()
@@ -1621,132 +2276,45 @@ private struct PhotoSideBySideSheet: View {
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    withAnimation(NeatTheme.snappySpring) {
+                        if localZoom > 1.05 {
+                            individualZooms[slot] = 1.0
+                            individualPans[slot] = .zero
+                            individualDragStarts[slot] = .zero
+                        } else {
+                            individualZooms[slot] = 2.5
+                        }
+                    }
+                }
                 .gesture(
                     DragGesture()
                         .onChanged { value in
-                            guard zoomScale > 1.0 else { return }
-                            panOffset = CGSize(
-                                width: dragStartOffset.width + value.translation.width,
-                                height: dragStartOffset.height + value.translation.height
+                            guard effectiveZoom > 1.0 else { return }
+                            let start = individualDragStarts[slot] ?? .zero
+                            individualPans[slot] = CGSize(
+                                width: start.width + value.translation.width,
+                                height: start.height + value.translation.height
                             )
                         }
                         .onEnded { _ in
-                            dragStartOffset = panOffset
+                            individualDragStarts[slot] = individualPans[slot] ?? .zero
                         }
                 )
             }
             .clipped()
             .contentShape(Rectangle())
         }
-    }
-}
-
-private struct IgnoredPhotosManagerSheet: View {
-    @Bindable var state: AppState
-    @Environment(\.dismiss) private var dismiss
-
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f
-    }()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("已人工确认保留的照片")
-                        .font(.title3.bold())
-                    Text("这些照片组或单张照片已标记为「不再提示」，重新扫描时将自动跳过。点击移除即可恢复扫描。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .primary) {
-                    dismiss()
-                }
+        .task(id: "\(slot)-\(photo?.id ?? "")") {
+            slotImages[slot] = nil
+            guard let photo else { return }
+            var cg = await loader.loadCGImage(for: photo, maxPixelDimension: 1800, allowNetwork: true)
+            if cg == nil {
+                cg = await loader.loadCGImage(for: photo, maxPixelDimension: 900, allowNetwork: true)
             }
-
-            Divider().opacity(0.5)
-
-            if state.ignoredPhotoGroups.isEmpty && state.ignoredPhotoItems.isEmpty {
-                NeatEmptyStateView(
-                    icon: "checkmark.shield",
-                    title: "暂无已忽略照片",
-                    subtitle: "在相似照片组点击「全留·不再提示」后，该组会记录在这里，下次扫描不再打扰。",
-                    accent: NeatTheme.accent(for: .photoCleaner)
-                )
-                .frame(height: 240)
-            } else {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(state.ignoredPhotoGroups) { group in
-                            HStack(spacing: 10) {
-                                Image(systemName: "photo.stack.fill")
-                                    .foregroundStyle(NeatTheme.accent(for: .photoCleaner))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(group.displayTitle)
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(1)
-                                    Text("\(group.photoIDs.count) 张相似组 · 确认于 \(Self.dateFormatter.string(from: group.createdAt))")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("恢复扫描") {
-                                    withAnimation(NeatTheme.snappySpring) {
-                                        state.restoreIgnoredPhotoGroup(id: group.id)
-                                    }
-                                }
-                                .buttonStyle(NeatSecondaryButtonStyle())
-                            }
-                            .padding(10)
-                            .neatCard(cornerRadius: 10)
-                        }
-
-                        ForEach(state.ignoredPhotoItems) { item in
-                            HStack(spacing: 10) {
-                                Image(systemName: "photo")
-                                    .foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.displayName)
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(1)
-                                    Text("单张忽略 · 确认于 \(Self.dateFormatter.string(from: item.createdAt))")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("恢复扫描") {
-                                    withAnimation(NeatTheme.snappySpring) {
-                                        state.restoreIgnoredPhotoItem(id: item.id)
-                                    }
-                                }
-                                .buttonStyle(NeatSecondaryButtonStyle())
-                            }
-                            .padding(10)
-                            .neatCard(cornerRadius: 10)
-                        }
-                    }
-                }
-                .frame(height: 280)
-            }
-
-            HStack {
-                if !state.ignoredPhotoGroups.isEmpty || !state.ignoredPhotoItems.isEmpty {
-                    Button("清空全部忽略记录") {
-                        state.clearAllIgnoredPhotos()
-                    }
-                    .buttonStyle(NeatSecondaryButtonStyle())
-                }
-                Spacer()
-                Button("完成") {
-                    dismiss()
-                }
-                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
+            if let cg {
+                slotImages[slot] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
         }
-        .padding(20)
-        .frame(width: 520)
     }
 }

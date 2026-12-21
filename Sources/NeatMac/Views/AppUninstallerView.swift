@@ -67,21 +67,21 @@ struct AppUninstallerView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .frame(height: 32)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.85))
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.88))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                 )
 
                 NeatDropdownButton(
                     title: state.appSortOrder.rawValue,
                     icon: "arrow.up.arrow.down",
                     iconTint: NeatTheme.brandIndigo,
-                    compact: true,
+                    compact: false,
                     expandToFill: true
                 ) {
                     ForEach(AppSortOrder.allCases) { order in
@@ -90,13 +90,10 @@ struct AppUninstallerView: View {
                                 state.appSortOrder = order
                             }
                         } label: {
-                            HStack {
-                                Text(order.rawValue)
-                                if state.appSortOrder == order {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                order.rawValue,
+                                systemImage: state.appSortOrder == order ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }

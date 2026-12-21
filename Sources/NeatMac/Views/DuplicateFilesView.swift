@@ -88,13 +88,10 @@ struct DuplicateFilesView: View {
                         Button {
                             state.duplicateMinSize = item
                         } label: {
-                            HStack {
-                                Text(item.title)
-                                if state.duplicateMinSize == item {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                item.title,
+                                systemImage: state.duplicateMinSize == item ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }

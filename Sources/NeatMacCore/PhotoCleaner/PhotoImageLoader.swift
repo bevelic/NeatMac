@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -122,6 +123,66 @@ public final class PhotoImageLoader: @unchecked Sendable {
                 maxPixelDimension: maxPixelDimension,
                 allowNetwork: allowNetwork
             )
+        }
+    }
+
+    public func loadCGImage(
+        forPhotoID photoID: String,
+        maxPixelDimension: Int,
+        allowNetwork: Bool = true
+    ) async -> CGImage? {
+        if photoID.hasPrefix("ph://") {
+            let localID = String(photoID.dropFirst("ph://".count))
+            guard !localID.isEmpty else { return nil }
+            return await loadPhotoKitCGImage(
+                localIdentifier: localID,
+                maxPixelDimension: maxPixelDimension,
+                allowNetwork: allowNetwork
+            )
+        } else {
+            let url = URL(fileURLWithPath: photoID)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                if maxPixelDimension <= 0 {
+                    return Self.loadLocalOriginal(url: url)
+                }
+                return Self.loadLocalThumbnail(url: url, maxPixelDimension: maxPixelDimension)
+            }.value
+        }
+    }
+
+    /// Loads an `AVPlayerItem` for local video files or Apple Photos Library videos (supporting iCloud streaming).
+    public func loadAVPlayerItem(for item: PhotoItem) async -> AVPlayerItem? {
+        switch item.source {
+        case .localFolder:
+            guard let url = item.fileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return AVPlayerItem(url: url)
+
+        case .photoLibrary:
+            guard let localID = item.localIdentifier else { return nil }
+            let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil)
+            guard let asset = fetch.firstObject else { return nil }
+
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .automatic
+
+            let requestIDBox = PhotoKitRequestIDBox()
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<AVPlayerItem?, Never>) in
+                    let resumeGuard = ContinuationResumeGuard()
+                    let reqID = PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { playerItem, _ in
+                        if resumeGuard.tryClaim() {
+                            continuation.resume(returning: playerItem)
+                        }
+                    }
+                    requestIDBox.set(reqID)
+                }
+            } onCancel: {
+                if let reqID = requestIDBox.get() {
+                    PHImageManager.default().cancelImageRequest(reqID)
+                }
+            }
         }
     }
 

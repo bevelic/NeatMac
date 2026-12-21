@@ -92,13 +92,10 @@ struct LargeFilesView: View {
                                 Task { await state.scanLargeFiles() }
                             }
                         } label: {
-                            HStack {
-                                Text(threshold.title)
-                                if state.largeFileThreshold == threshold {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                threshold.title,
+                                systemImage: state.largeFileThreshold == threshold ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }
@@ -121,14 +118,14 @@ struct LargeFilesView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6.5)
+                .frame(height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.85))
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.88))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                 )
 
                 NeatDropdownButton(
@@ -142,13 +139,10 @@ struct LargeFilesView: View {
                                 state.largeFileSortOrder = order
                             }
                         } label: {
-                            HStack {
-                                Text(order.rawValue)
-                                if state.largeFileSortOrder == order {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                order.rawValue,
+                                systemImage: state.largeFileSortOrder == order ? "circle.inset.filled" : "circle"
+                            )
                         }
                     }
                 }

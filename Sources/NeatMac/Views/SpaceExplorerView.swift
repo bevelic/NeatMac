@@ -4,20 +4,20 @@ import SwiftUI
 
 struct SpaceExplorerView: View {
     enum DisplayMode: String, CaseIterable, Identifiable {
-        case list
         case pie
+        case list
 
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .list: return L10n.t("列表", "List")
             case .pie: return L10n.t("饼图", "Pie Chart")
+            case .list: return L10n.t("列表", "List")
             }
         }
         var systemImage: String {
             switch self {
-            case .list: return "list.bullet"
             case .pie: return "chart.pie.fill"
+            case .list: return "list.bullet"
             }
         }
     }
@@ -87,12 +87,13 @@ struct SpaceExplorerView: View {
                     .padding(.trailing, 4)
                 }
 
-                Button {
-                    chooseFolder()
-                } label: {
-                    Label("选择目录…", systemImage: "folder.badge.plus")
+                QuickFolderMenuButton(
+                    currentURL: state.spaceExplorerCurrentURL,
+                    accent: NeatTheme.brandTeal,
+                    panelTitle: "选择要分析空间的目录或磁盘"
+                ) { url in
+                    Task { await state.scanSpaceExplorer(directory: url) }
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
 
                 Button {
                     Task { await state.scanSpaceExplorer() }
@@ -117,7 +118,7 @@ struct SpaceExplorerView: View {
                     Image(systemName: "chevron.left")
                         .font(.caption.weight(.bold))
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
+                .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                 .disabled(!canGoUp || state.isScanningSpace)
                 .help("返回上一级目录")
 
@@ -509,7 +510,7 @@ private struct SpacePieChartWorkspace: View {
                         .stroke(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05), lineWidth: 52)
                         .frame(width: 244, height: 244)
 
-                    // Donut slices
+                    // Donut slices with exact polar-coordinate hit-testing
                     ZStack {
                         ForEach(slices) { slice in
                             let isActive = activeSliceID == slice.id
@@ -539,30 +540,40 @@ private struct SpacePieChartWorkspace: View {
                                     radius: isActive ? 14 : 4,
                                     y: isActive ? 4 : 2
                                 )
-                                .contentShape(shape)
-                                .onHover { hovering in
-                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
-                                        if hovering {
-                                            hoverFromPie = true
-                                            hoveredSliceID = slice.id
-                                        } else if hoveredSliceID == slice.id {
-                                            hoveredSliceID = nil
-                                        }
-                                    }
-                                }
-                                .onTapGesture {
-                                    if let entry = slice.entry, entry.canDrillDown {
-                                        onDrillDown(entry)
-                                    } else {
-                                        withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
-                                            hoverFromPie = true
-                                            selectedSliceID = (selectedSliceID == slice.id) ? nil : slice.id
-                                        }
-                                    }
-                                }
+                                .allowsHitTesting(false)
                         }
                     }
                     .frame(width: 296, height: 296)
+                    .contentShape(Circle())
+                    .onContinuousHover(coordinateSpace: .local) { phase in
+                        switch phase {
+                        case .active(let location):
+                            let hit = hitSlice(at: location, diameter: 296)
+                            if hoveredSliceID != hit?.id {
+                                withAnimation(.spring(response: 0.20, dampingFraction: 0.82)) {
+                                    hoverFromPie = true
+                                    hoveredSliceID = hit?.id
+                                }
+                            }
+                        case .ended:
+                            if hoveredSliceID != nil {
+                                withAnimation(.spring(response: 0.20, dampingFraction: 0.82)) {
+                                    hoveredSliceID = nil
+                                }
+                            }
+                        }
+                    }
+                    .onTapGesture(coordinateSpace: .local) { location in
+                        guard let slice = hitSlice(at: location, diameter: 296) else { return }
+                        if let entry = slice.entry, entry.canDrillDown {
+                            onDrillDown(entry)
+                        } else {
+                            withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                                hoverFromPie = true
+                                selectedSliceID = (selectedSliceID == slice.id) ? nil : slice.id
+                            }
+                        }
+                    }
 
                     // Center readout
                     VStack(spacing: 4) {
@@ -751,5 +762,19 @@ private struct SpacePieChartWorkspace: View {
                 revealProgress = 1
             }
         }
+    }
+
+    private func hitSlice(at point: CGPoint, diameter: CGFloat) -> SpacePieSlice? {
+        let radius = diameter / 2
+        let dx = point.x - radius
+        let dy = point.y - radius
+        let distance = hypot(dx, dy)
+        let innerRadius = radius * 0.54
+        let outerRadius = radius * 1.04
+        guard distance >= innerRadius && distance <= outerRadius else { return nil }
+
+        var degrees = atan2(dy, dx) * 180.0 / .pi + 90.0
+        if degrees < 0 { degrees += 360.0 }
+        return slices.first(where: { degrees >= $0.startAngle && degrees < $0.endAngle }) ?? slices.last
     }
 }

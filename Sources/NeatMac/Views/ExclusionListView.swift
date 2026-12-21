@@ -39,13 +39,22 @@ struct ExclusionListView: View {
 
             // Add Exclusion Card
             HStack(spacing: 10) {
-                Picker("类型", selection: $newKind) {
+                NeatDropdownButton(
+                    title: newKind.title,
+                    icon: newKind == .path ? "folder.fill" : "app.badge.checkmark",
+                    iconTint: NeatTheme.brandAmber
+                ) {
                     ForEach(ExclusionEntry.Kind.allCases, id: \.self) { kind in
-                        Text(kind.title).tag(kind)
+                        Button {
+                            newKind = kind
+                        } label: {
+                            Label(
+                                kind.title,
+                                systemImage: newKind == kind ? "circle.inset.filled" : "circle"
+                            )
+                        }
                     }
                 }
-                .labelsHidden()
-                .frame(width: 108)
 
                 TextField(
                     newKind == .path ? "输入要保护的绝对路径，例如 ~/Library/Caches/..." : "输入要保护的 Bundle ID，例如 com.example.app",
@@ -54,10 +63,14 @@ struct ExclusionListView: View {
                 .textFieldStyle(.plain)
                 .font(.subheadline)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .frame(height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.88))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                 )
 
                 if newKind == .path {
@@ -71,11 +84,15 @@ struct ExclusionListView: View {
                     .textFieldStyle(.plain)
                     .font(.subheadline)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .frame(height: 32)
                     .frame(width: 145)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.88))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                     )
 
                 Button("添加") {

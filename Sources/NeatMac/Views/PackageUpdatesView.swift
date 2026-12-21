@@ -112,13 +112,11 @@ struct PackageUpdatesView: View {
                             state.selectedPackageEcosystem = nil
                         }
                     } label: {
-                        HStack {
-                            Text("全部已安装生态 (\(state.installedEcosystems.count))")
-                            if state.selectedPackageEcosystem == nil {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
+                        let isAll = state.selectedPackageEcosystem == nil
+                        Label(
+                            isAll ? "全部已安装生态 (\(state.installedEcosystems.count)) · 当前" : "全部已安装生态 (\(state.installedEcosystems.count))",
+                            systemImage: "square.grid.2x2.fill"
+                        )
                     }
 
                     Divider()
@@ -127,6 +125,7 @@ struct PackageUpdatesView: View {
                         let installed = state.installedEcosystems[eco] != nil
                         let count = state.packageScanResults[eco]?.items.filter { !state.ignoredPackageUpdateStore.isIgnored($0) }.count ?? 0
                         let suffix = installed ? (count > 0 ? " · \(count) 项更新" : "") : "（未安装）"
+                        let isCurrent = state.selectedPackageEcosystem == eco
                         Button {
                             withAnimation(NeatTheme.snappySpring) {
                                 state.selectedPackageEcosystem = eco
@@ -135,13 +134,10 @@ struct PackageUpdatesView: View {
                                 Task { await state.scanPackageUpdates(ecosystem: eco) }
                             }
                         } label: {
-                            HStack {
-                                Label("\(eco.title)\(suffix)", systemImage: eco.systemImage)
-                                if state.selectedPackageEcosystem == eco {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                            Label(
+                                isCurrent ? "\(eco.title)\(suffix) · 当前" : "\(eco.title)\(suffix)",
+                                systemImage: eco.systemImage
+                            )
                         }
                     }
                 }
@@ -164,14 +160,14 @@ struct PackageUpdatesView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6.5)
+                .frame(height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.85))
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.88))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                 )
             }
             .padding(.horizontal, 18)
