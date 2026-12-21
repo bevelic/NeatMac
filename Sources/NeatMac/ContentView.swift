@@ -127,19 +127,21 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Brand header (clears hidden-titlebar traffic lights nicely)
             HStack(spacing: 11) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(NeatTheme.brandGradient)
-                        .frame(width: 34, height: 34)
-                        .shadow(color: NeatTheme.brandIndigo.opacity(0.35), radius: 6, y: 3)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                }
+                Image(nsImage: AppIconManager.previewImage(for: state.appIconPreset))
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 36, height: 36)
+                    .shadow(color: NeatTheme.brandIndigo.opacity(0.25), radius: 5, y: 2)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("NeatMac")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                    HStack(spacing: 5) {
+                        Text("NeatMac")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                        if state.proLicenseState.isActivated {
+                            NeatProBadge()
+                        }
+                    }
                     Text(L10n.t("原生清理与卸载", "Native Cleaner & Uninstaller"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)

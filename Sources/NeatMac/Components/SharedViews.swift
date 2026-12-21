@@ -608,6 +608,7 @@ struct NeatDropdownButton<MenuContent: View>: View {
     var compact: Bool = false
     var maxTitleWidth: CGFloat? = nil
     var expandToFill: Bool = false
+    var showProBadge: Bool = false
     var helpText: String? = nil
     @ViewBuilder let menuContent: () -> MenuContent
 
@@ -633,6 +634,9 @@ struct NeatDropdownButton<MenuContent: View>: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: maxTitleWidth, alignment: .leading)
+            if showProBadge {
+                NeatProBadge()
+            }
             if expandToFill {
                 Spacer(minLength: 4)
             }

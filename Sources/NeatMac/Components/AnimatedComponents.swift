@@ -1,3 +1,4 @@
+import NeatMacCore
 import SwiftUI
 
 // MARK: - Animated Custom Checkbox
@@ -61,6 +62,41 @@ struct NeatBadgePill: View {
         .padding(.vertical, 2.5)
         .background(color.opacity(0.13), in: Capsule())
         .foregroundStyle(color)
+    }
+}
+
+// MARK: - Compact Non-Intrusive PRO Badge
+
+struct NeatProBadge: View {
+    var inverted: Bool = false
+
+    private static let goldGradient = LinearGradient(
+        colors: [
+            Color(red: 0.98, green: 0.72, blue: 0.18),
+            Color(red: 0.92, green: 0.48, blue: 0.12)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    var body: some View {
+        Text("PRO")
+            .font(.system(size: 8.5, weight: .heavy, design: .rounded))
+            .tracking(0.4)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .foregroundStyle(inverted ? Color(red: 0.22, green: 0.14, blue: 0.02) : .white)
+            .background(
+                Capsule()
+                    .fill(inverted ? AnyShapeStyle(Color(red: 1.0, green: 0.90, blue: 0.56)) : AnyShapeStyle(Self.goldGradient))
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(inverted ? 0.45 : 0.28), lineWidth: 0.6)
+            )
+            .help(L10n.t("Pro 特性 · 当前试运行阶段限时免费开放体验", "Pro Feature · Free to try during preview phase"))
     }
 }
 

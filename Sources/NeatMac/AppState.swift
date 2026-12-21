@@ -151,6 +151,16 @@ public final class AppState {
             UserDefaults.standard.set(toastDurationSeconds, forKey: Self.toastDurationKey)
         }
     }
+    public var appIconPreset: AppIconPreset {
+        didSet {
+            UserDefaults.standard.set(appIconPreset.rawValue, forKey: Self.appIconPresetKey)
+            AppIconManager.apply(appIconPreset)
+        }
+    }
+
+    // Pro License state (trial preview phase: all features remain unlocked)
+    public let proLicenseManager = ProLicenseManager()
+    public var proLicenseState: ProLicenseState
 
     public var neatAppearance: NeatAppearance {
         NeatAppearance(
@@ -167,6 +177,7 @@ public final class AppState {
     private static let liquidGlassKey = "NeatMac.enableLiquidGlass"
     private static let toastStyleKey = "NeatMac.toastStylePreset"
     private static let toastDurationKey = "NeatMac.toastDurationSeconds"
+    private static let appIconPresetKey = "NeatMac.appIconPreset"
 
     // Services
     public let safetyPolicy = SafetyPolicy()
@@ -427,6 +438,15 @@ public final class AppState {
 
         let savedDuration = UserDefaults.standard.double(forKey: Self.toastDurationKey)
         self.toastDurationSeconds = savedDuration >= 1.5 ? savedDuration : 3.0
+
+        if let rawIcon = UserDefaults.standard.string(forKey: Self.appIconPresetKey),
+           let iconPreset = AppIconPreset(rawValue: rawIcon) {
+            self.appIconPreset = iconPreset
+        } else {
+            self.appIconPreset = .classic
+        }
+
+        self.proLicenseState = proLicenseManager.currentState()
 
         if UserDefaults.standard.object(forKey: Self.trashMonitorKey) == nil {
             self.isTrashMonitorEnabled = true
@@ -1842,6 +1862,18 @@ public final class AppState {
         cleanupHistoryStore.clearAll()
         cleanupHistoryRecords = []
         statusMessage = L10n.t("已清空清理历史记录", "Cleanup history cleared")
+    }
+
+    public func activateProLicense(code: String) -> Bool {
+        let result = proLicenseManager.activate(licenseKey: code)
+        proLicenseState = result.state
+        statusMessage = result.message
+        return result.succeeded
+    }
+
+    public func deactivateProLicense() {
+        proLicenseState = proLicenseManager.deactivate()
+        statusMessage = L10n.t("已退出 Pro 激活状态（试运行期间仍可免费体验全部特性）", "Pro license deactivated (all features remain free during trial preview)")
     }
 
     public var visiblePackageUpdates: [PackageUpdateItem] {

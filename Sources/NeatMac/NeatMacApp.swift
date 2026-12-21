@@ -30,6 +30,9 @@ struct NeatMacApp: App {
                 .frame(minWidth: 1220, minHeight: 740)
                 .preferredColorScheme(appState.appThemePreset.colorScheme)
                 .environment(\.neatAppearance, appState.neatAppearance)
+                .onAppear {
+                    AppIconManager.apply(appState.appIconPreset)
+                }
         }
         .defaultSize(width: 1280, height: 780)
         .windowStyle(.hiddenTitleBar)

@@ -202,8 +202,9 @@ struct PhotoCleanerView: View {
                     title: L10n.t("识图模型（\(activeName)）", "Vision Model (\(activeName))"),
                     icon: "sparkles.rectangle.stack",
                     iconTint: accent,
-                    maxTitleWidth: 190,
-                    helpText: L10n.t("快速切换已配置的视觉大模型，或打开模型配置页面", "Switch configured vision models or open model settings")
+                    maxTitleWidth: 170,
+                    showProBadge: true,
+                    helpText: L10n.t("Pro 特性（试运行免费）· 快速切换已配置的视觉大模型，或打开模型配置页面", "Pro Feature (Free in Preview) · Switch configured vision models or open settings")
                 ) {
                     if state.photoAIProfiles.isEmpty {
                         Text(L10n.t("尚未配置识图模型", "No vision models configured"))
@@ -238,11 +239,14 @@ struct PhotoCleanerView: View {
                     Button {
                         state.prepareAIBatchAnalysis(forceReanalyze: false)
                     } label: {
-                        Label(
-                            state.isAnalyzingPhotosWithAI ? L10n.t("AI 分析中…", "Analyzing…") : L10n.t("AI 挑最佳", "AI Pick"),
-                            systemImage: "sparkles"
-                        )
-                        .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Label(
+                                state.isAnalyzingPhotosWithAI ? L10n.t("AI 分析中…", "Analyzing…") : L10n.t("AI 挑最佳", "AI Pick"),
+                                systemImage: "sparkles"
+                            )
+                            .lineLimit(1)
+                            NeatProBadge(inverted: true)
+                        }
                     }
                     .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
                     .fixedSize(horizontal: true, vertical: false)
@@ -781,19 +785,22 @@ struct PhotoCleanerView: View {
                             guard canCompare else { return }
                             multiCompareSession = PhotoMultiCompareSession(group: group, initialPhotoIDs: validCompareIDs)
                         } label: {
-                            Label(
-                                compareTitle,
-                                systemImage: validCompareIDs.count >= 3 ? "square.grid.2x2.fill" : "rectangle.split.2x1.fill"
-                            )
-                            .lineLimit(1)
+                            HStack(spacing: 5) {
+                                Label(
+                                    compareTitle,
+                                    systemImage: validCompareIDs.count >= 3 ? "square.grid.2x2.fill" : "rectangle.split.2x1.fill"
+                                )
+                                .lineLimit(1)
+                                NeatProBadge()
+                            }
                         }
-                        .buttonStyle(NeatSecondaryButtonStyle())
+                        .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                         .fixedSize(horizontal: true, vertical: false)
                         .disabled(!canCompare)
                         .keyboardShortcut("c", modifiers: [])
                         .help(canCompare
-                              ? L10n.t("打开大屏并排/田字格对比视图（支持同步与单图独立缩放，快捷键 C）", "Open large multi-photo compare view (C)")
-                              : L10n.t("请先单击下方照片选择 2~4 张后再点击对比", "Click 2–4 photos below to enable side-by-side / 2×2 compare"))
+                              ? L10n.t("Pro 特性（试运行免费）· 打开大屏并排/田字格对比视图（快捷键 C）", "Pro Feature (Free in Preview) · Open large multi-photo compare view (C)")
+                              : L10n.t("Pro 特性（试运行免费）· 请先单击下方照片选择 2~4 张后再点击对比", "Pro Feature (Free in Preview) · Click 2–4 photos below to compare"))
                     }
 
                     if let recID = group.recommendedBestID {
@@ -803,7 +810,7 @@ struct PhotoCleanerView: View {
                             Label(L10n.t("仅留最佳", "Keep Best"), systemImage: "checkmark.circle")
                                 .lineLimit(1)
                         }
-                        .buttonStyle(NeatSecondaryButtonStyle())
+                        .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                         .fixedSize(horizontal: true, vertical: false)
                         .keyboardShortcut("k", modifiers: [])
                         .help(L10n.t("保留本组推荐最佳，勾选其余待删 (快捷键 K)", "Keep recommended best and select others (K)"))
@@ -814,12 +821,12 @@ struct PhotoCleanerView: View {
                             state.ignorePhotoGroupPermanently(group)
                         }
                     } label: {
-                        Label(L10n.t("不再提示", "Ignore Group"), systemImage: "checkmark.shield")
+                        Label(L10n.t("不再提示", "Ignore"), systemImage: "checkmark.shield")
                             .lineLimit(1)
                     }
-                    .buttonStyle(NeatSecondaryButtonStyle())
+                    .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                     .fixedSize(horizontal: true, vertical: false)
-                    .help(L10n.t("本组照片全部保留且下次不再扫描提示；若勾选删除部分并保留多张，清理后也会自动不再提示", "Keep all photos in this group and hide from future scans; partially deleted groups also auto-ignore kept photos"))
+                    .help(L10n.t("本组照片全部保留且下次不再扫描提示；若勾选删除部分并保留多张，清理后也会自动不再提示", "Keep all photos in this group and hide from future scans"))
 
                     Button {
                         Task { await state.analyzeSinglePhotoGroup(group, forceReanalyze: true) }
@@ -832,9 +839,10 @@ struct PhotoCleanerView: View {
                             }
                             Text(group.aiResult == nil ? L10n.t("AI 分析", "Analyze") : L10n.t("重析", "Re-run"))
                                 .lineLimit(1)
+                            NeatProBadge()
                         }
                     }
-                    .buttonStyle(NeatSecondaryButtonStyle())
+                    .buttonStyle(NeatSecondaryButtonStyle(compact: true))
                     .fixedSize(horizontal: true, vertical: false)
                     .disabled(state.analyzingSinglePhotoGroupID != nil || state.isAnalyzingPhotosWithAI)
                 }

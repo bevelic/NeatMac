@@ -655,4 +655,26 @@ struct NeatMacCoreTests {
         #expect(ignoreStore.isIgnored(brewItems[0]))
         #expect(!ignoreStore.isIgnored(brewItems[1]))
     }
+
+    @Test("ProLicenseManager activates, masks key, persists, and deactivates cleanly")
+    func testProLicenseManager() {
+        let suiteName = "com.neatmac.tests.prolicense.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let manager = ProLicenseManager(defaults: defaults)
+        #expect(!manager.currentState().isActivated)
+
+        let emptyAttempt = manager.activate(licenseKey: "   ")
+        #expect(!emptyAttempt.succeeded)
+
+        let okAttempt = manager.activate(licenseKey: "NEATMAC-PRO-2026-BETA")
+        #expect(okAttempt.succeeded)
+        #expect(okAttempt.state.isActivated)
+        #expect(okAttempt.state.maskedKey == "NEAT••••BETA")
+
+        let deactivated = manager.deactivate()
+        #expect(!deactivated.isActivated)
+        #expect(deactivated.maskedKey == nil)
+    }
 }

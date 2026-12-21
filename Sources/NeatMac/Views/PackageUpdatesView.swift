@@ -61,11 +61,14 @@ struct PackageUpdatesView: View {
                         Button {
                             Task { await state.upgradeAllVisiblePackages() }
                         } label: {
-                            Label(
-                                state.isUpgradingAllPackages ? "正在批量更新…" : "一键更新 (\(filteredUpdates.count))",
-                                systemImage: "arrow.down.circle.fill"
-                            )
-                            .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Label(
+                                    state.isUpgradingAllPackages ? "正在批量更新…" : "一键更新 (\(filteredUpdates.count))",
+                                    systemImage: "arrow.down.circle.fill"
+                                )
+                                .lineLimit(1)
+                                NeatProBadge(inverted: true)
+                            }
                         }
                         .buttonStyle(NeatPrimaryButtonStyle(gradient: LinearGradient(
                             colors: [NeatTheme.brandEmerald, NeatTheme.brandCyan],

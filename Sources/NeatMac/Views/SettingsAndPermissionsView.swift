@@ -7,6 +7,7 @@ struct SettingsAndPermissionsView: View {
         case general
         case permissions
         case history
+        case pro
 
         var id: String { rawValue }
 
@@ -16,6 +17,7 @@ struct SettingsAndPermissionsView: View {
             case .general: return L10n.t("通用设置", "General")
             case .permissions: return L10n.t("权限体检", "Permissions")
             case .history: return L10n.t("清理历史", "History")
+            case .pro: return L10n.t("Pro 激活", "Pro License")
             }
         }
 
@@ -25,12 +27,14 @@ struct SettingsAndPermissionsView: View {
             case .general: return "slider.horizontal.3"
             case .permissions: return "checkmark.shield.fill"
             case .history: return "clock.arrow.circlepath"
+            case .pro: return "crown.fill"
             }
         }
     }
 
     @Bindable var state: AppState
     @State private var selectedTab: SettingsTab = .appearance
+    @State private var licenseInput = ""
     @Namespace private var tabNS
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.neatAppearance) private var appearance
@@ -149,6 +153,8 @@ struct SettingsAndPermissionsView: View {
                         permissionsTabView
                     case .history:
                         historyTabView
+                    case .pro:
+                        proTabView
                     }
                 }
                 .padding(.horizontal, 20)
@@ -182,6 +188,26 @@ struct SettingsAndPermissionsView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     ForEach(AppThemePreset.allCases) { preset in
                         themePresetCard(preset)
+                    }
+                }
+            }
+
+            // Custom App Icons
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("个性应用图标（App Icon）", "Custom App Icon"))
+                        .font(.headline)
+                    Text(L10n.t("提供 6 款不同风格的原生高清图标，点击立即切换程序坞（Dock）与窗口品牌图标。", "Choose from 6 native high-res icon styles; updates Dock and sidebar emblem instantly."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                    spacing: 10
+                ) {
+                    ForEach(AppIconPreset.allCases) { preset in
+                        appIconCard(preset)
                     }
                 }
             }
@@ -422,7 +448,7 @@ struct SettingsAndPermissionsView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                             if preset == .auroraGlass || preset == .dawnIvory {
-                                NeatBadgePill(text: L10n.t("精选", "Special"), color: colors[1])
+                                NeatProBadge()
                             }
                         }
                         Text(preset.subtitle)
@@ -439,6 +465,46 @@ struct SettingsAndPermissionsView: View {
             .padding(12)
             .neatCard(cornerRadius: 14, isHighlighted: isSelected, accent: colors[1])
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func appIconCard(_ preset: AppIconPreset) -> some View {
+        let isSelected = state.appIconPreset == preset
+        return Button {
+            withAnimation(NeatTheme.snappySpring) {
+                state.appIconPreset = preset
+            }
+            state.statusMessage = L10n.t("已切换应用图标为「\(preset.title)」", "App icon changed to \(preset.title)")
+        } label: {
+            HStack(spacing: 11) {
+                Image(nsImage: AppIconManager.previewImage(for: preset))
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 44, height: 44)
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.12), radius: 5, y: 2)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preset.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(preset.subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 2)
+
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isSelected ? accent : Color.secondary.opacity(0.35))
+            }
+            .padding(10)
+            .neatCard(cornerRadius: 13, isHighlighted: isSelected, accent: accent)
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -760,5 +826,174 @@ struct SettingsAndPermissionsView: View {
                 }
             }
         }
+    }
+
+    // MARK: - 5. Pro License & Activation Tab
+
+    private var proTabView: some View {
+        let license = state.proLicenseState
+        let goldGradient = LinearGradient(
+            colors: [Color(red: 0.98, green: 0.72, blue: 0.18), Color(red: 0.90, green: 0.45, blue: 0.12)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+
+        return VStack(alignment: .leading, spacing: 16) {
+            // Status Banner
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(goldGradient)
+                        .frame(width: 46, height: 46)
+                        .shadow(color: NeatTheme.brandAmber.opacity(0.38), radius: 10, y: 4)
+                    Image(systemName: license.isActivated ? "crown.fill" : "sparkles")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(license.isActivated
+                             ? L10n.t("NeatMac Pro 已激活", "NeatMac Pro Activated")
+                             : L10n.t("NeatMac Pro · 试运行免费体验中", "NeatMac Pro · Free Preview Phase"))
+                            .font(.headline)
+                        NeatProBadge()
+                    }
+                    if license.isActivated {
+                        let dateText = license.activatedAt.map { Self.dateFormatter.string(from: $0) } ?? ""
+                        Text(L10n.t("当前激活码：\(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · 激活于 \(dateText)")", "Active Key: \(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · Activated \(dateText)")"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(L10n.t("当前处于公开试运行阶段，所有标注 PRO 的高阶特性均已免费开放，不做任何使用限制。", "During the public preview phase, all PRO features remain completely unlocked and free to try."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Spacer()
+
+                if license.isActivated {
+                    Button(L10n.t("取消激活", "Deactivate")) {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.deactivateProLicense()
+                            licenseInput = ""
+                        }
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                }
+            }
+            .padding(16)
+            .neatCard(cornerRadius: 14, isHighlighted: true, accent: NeatTheme.brandAmber)
+
+            // Activation Key Form
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.t("激活码管理", "License Activation"))
+                    .font(.headline)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "key.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(NeatTheme.brandAmber)
+                            TextField(
+                                L10n.t("输入 NeatMac Pro 激活码（试运行期间任意激活码均可体验激活）", "Enter NeatMac Pro license key (any code works in preview)"),
+                                text: $licenseInput
+                            )
+                            .textFieldStyle(.plain)
+                            .font(.subheadline.monospaced())
+                        }
+                        .padding(.horizontal, 11)
+                        .frame(height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(appearance.theme.inputFillColor)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1)
+                        )
+
+                        Button(L10n.t("激活 Pro", "Activate Pro")) {
+                            let ok = state.activateProLicense(code: licenseInput)
+                            if ok {
+                                licenseInput = ""
+                            }
+                        }
+                        .buttonStyle(NeatPrimaryButtonStyle(gradient: goldGradient))
+                        .disabled(licenseInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    Text(L10n.t("说明：核心清理、应用卸载、空间分析、重复文件与基础照片清理将永久免费；标注 PRO 的特性为未来增值权益，现阶段无需激活码也可完整体验。", "Note: Core cleaning, app uninstaller, space lens, duplicates, and basic photo cleanup are free forever. PRO features are unlocked for everyone during the preview phase."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .neatCard(cornerRadius: 14)
+            }
+
+            // Pro Features Matrix
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.t("Pro 专属高阶特性一览", "Included in NeatMac Pro"))
+                    .font(.headline)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    proBenefitCard(
+                        icon: "sparkles.rectangle.stack",
+                        color: NeatTheme.accent(for: .photoCleaner),
+                        title: L10n.t("AI 视觉大模型智能选片", "AI Vision Photo Selection"),
+                        detail: L10n.t("接入 OpenAI / Claude / Gemini / MiniMax / Ollama 多模态模型，精细识别闭眼、表情与构图，带低分差人工复核保护。", "Connect OpenAI, Claude, Gemini, MiniMax, or local Ollama models to pick the sharpest, best-expression shot automatically.")
+                    )
+                    proBenefitCard(
+                        icon: "square.grid.2x2.fill",
+                        color: NeatTheme.brandViolet,
+                        title: L10n.t("大屏多图并排 / 2×2 田字格对比", "Multi-Photo 2×2 Grid Compare"),
+                        detail: L10n.t("2~4 张连拍大屏同框对比，支持全局同步缩放与每张照片独立放大平移，轻松分辨细微眼神差异。", "Compare 2–4 shots simultaneously with synced zoom and independent per-photo zoom/pan controls.")
+                    )
+                    proBenefitCard(
+                        icon: "arrow.down.circle.fill",
+                        color: NeatTheme.brandEmerald,
+                        title: L10n.t("多生态一键批量更新", "One-Click Batch Package Upgrades"),
+                        detail: L10n.t("跨 Homebrew、npm、pnpm、Yarn、Bun、pip、uv、Poetry、Conda、Cargo、RubyGems 一键批量升级（检查更新与单包升级永久免费）。", "Batch-upgrade outdated packages across 11 developer ecosystems in one click (checking & single upgrades stay free).")
+                    )
+                    proBenefitCard(
+                        icon: "paintpalette.fill",
+                        color: NeatTheme.brandAmber,
+                        title: L10n.t("精选设计主题与进阶视觉", "Curated Themes & Visual Polish"),
+                        detail: L10n.t("解锁「极光玻璃」「晨曦暖玉」专属设计主题，带来更具氛围感与层次感的原生 macOS 视觉体验。", "Unlock Aurora Glass and Dawn Ivory curated themes crafted for native macOS elegance.")
+                    )
+                }
+            }
+        }
+    }
+
+    private func proBenefitCard(icon: String, color: Color, title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(color.opacity(0.15))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(color)
+                }
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                NeatProBadge()
+            }
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neatCard(cornerRadius: 13)
     }
 }
