@@ -2,9 +2,43 @@ import NeatMacCore
 import SwiftUI
 
 struct SettingsAndPermissionsView: View {
-    @Bindable var state: AppState
+    enum SettingsTab: String, CaseIterable, Identifiable {
+        case appearance
+        case general
+        case permissions
+        case history
 
-    private let accent = NeatTheme.accent(for: .settings)
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .appearance: return L10n.t("外观与主题", "Appearance")
+            case .general: return L10n.t("通用设置", "General")
+            case .permissions: return L10n.t("权限体检", "Permissions")
+            case .history: return L10n.t("清理历史", "History")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .appearance: return "paintpalette.fill"
+            case .general: return "slider.horizontal.3"
+            case .permissions: return "checkmark.shield.fill"
+            case .history: return "clock.arrow.circlepath"
+            }
+        }
+    }
+
+    @Bindable var state: AppState
+    @State private var selectedTab: SettingsTab = .appearance
+    @Namespace private var tabNS
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
+
+    private var accent: Color {
+        appearance.resolvedAccent(for: .settings)
+    }
+
     private let gradient = NeatTheme.gradient(for: .settings)
 
     private static let dateFormatter: DateFormatter = {
@@ -14,262 +48,596 @@ struct SettingsAndPermissionsView: View {
     }()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // Header
-                HStack(spacing: 14) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(gradient)
-                            .frame(width: 42, height: 42)
-                            .shadow(color: accent.opacity(0.32), radius: 8, y: 3)
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
+        VStack(spacing: 0) {
+            // Header
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(gradient)
+                        .frame(width: 42, height: 42)
+                        .shadow(color: accent.opacity(0.32), radius: 8, y: 3)
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.t("设置、权限体检与清理历史", "Settings, Permissions & History"))
-                            .font(.title2.bold())
-                        Text(L10n.t("管理界面语言、开机自启、macOS 系统授权状态，并回查累计清理记录。", "Configure language, launch at login, macOS permissions, and inspect cleanup history."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t("设置", "Settings"))
+                        .font(.title2.bold())
+                    Text(L10n.t("个性化主题外观、通用偏好、系统权限体检与清理记录。", "Customize themes, general preferences, macOS permissions, and cleanup history."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
-                    Spacer()
+                Spacer()
 
+                if selectedTab == .permissions {
                     Button {
                         state.refreshSystemPermissions()
                     } label: {
                         Label(L10n.t("刷新权限状态", "Refresh Status"), systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
-                }
-
-                // 1. System Permissions Checkup
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.t("系统权限体检", "System Permissions Checkup"))
-                        .font(.headline)
-
-                    HStack(spacing: 12) {
-                        permissionCard(
-                            title: L10n.t("完全磁盘访问权限", "Full Disk Access"),
-                            subtitle: L10n.t("扫描系统缓存、废纸篓与应用深度残留所需", "Required to scan protected caches, Trash & app leftovers"),
-                            isOK: state.fullDiskAccessStatus.isGranted,
-                            statusText: state.fullDiskAccessStatus.isGranted
-                                ? L10n.t("已授权", "Granted")
-                                : L10n.t("建议开启", "Recommended"),
-                            actionTitle: L10n.t("前往系统设置", "Open Settings")
-                        ) {
-                            SystemPermissionsService.openFullDiskAccessSettings()
-                        }
-
-                        permissionCard(
-                            title: L10n.t("系统照片图库权限", "Photos Library Access"),
-                            subtitle: L10n.t("读取 Apple 照片与 iCloud 缩略图并移入最近删除", "Needed for Apple Photos / iCloud similarity scanning"),
-                            isOK: state.photoLibraryAuthStatus.canReadPhotos,
-                            statusText: state.photoLibraryAuthStatus.canReadPhotos
-                                ? L10n.t("已授权", "Granted")
-                                : L10n.t("未授权", "Not Granted"),
-                            actionTitle: state.photoLibraryAuthStatus == .notDetermined
-                                ? L10n.t("立即请求授权", "Request Access")
-                                : L10n.t("前往系统设置", "Open Settings")
-                        ) {
-                            if state.photoLibraryAuthStatus == .notDetermined {
-                                Task { await state.requestPhotoLibraryPermission() }
-                            } else {
-                                SystemPermissionsService.openPhotosPrivacySettings()
-                            }
-                        }
+                } else if selectedTab == .history && !state.cleanupHistoryRecords.isEmpty {
+                    Button {
+                        state.clearCleanupHistory()
+                    } label: {
+                        Label(L10n.t("清空历史", "Clear History"), systemImage: "trash")
                     }
-                }
-
-                // 2. General Preferences
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.t("通用与外观设置", "General Preferences"))
-                        .font(.headline)
-
-                    VStack(spacing: 0) {
-                        // Language
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.t("界面语言 / Language", "Language / 界面语言"))
-                                    .font(.subheadline.weight(.medium))
-                                Text(L10n.t("切换简体中文或 English，立即生效", "Switch between Simplified Chinese and English immediately"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Picker("", selection: $state.appLanguage) {
-                                ForEach(AppLanguage.allCases) { lang in
-                                    Text(lang.displayName).tag(lang)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 250)
-                        }
-                        .padding(14)
-
-                        Divider().opacity(0.45)
-
-                        // Launch at Login
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.t("开机自动启动", "Launch at Login"))
-                                    .font(.subheadline.weight(.medium))
-                                Text(L10n.t("随 macOS 登录自动在菜单栏运行，持续守护废纸篓残留提醒", "Start automatically in the menu bar on login for Trash Monitor"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if state.launchAtLoginStatus == .requiresApproval {
-                                Button(L10n.t("在系统设置中批准", "Approve in Settings")) {
-                                    SystemPermissionsService.openLoginItemsSettings()
-                                }
-                                .buttonStyle(NeatSecondaryButtonStyle())
-                            }
-                            Toggle("", isOn: Binding(
-                                get: { state.launchAtLoginStatus.isEnabled },
-                                set: { enabled in state.setLaunchAtLogin(enabled) }
-                            ))
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                        }
-                        .padding(14)
-
-                        Divider().opacity(0.45)
-
-                        // Default Deletion Mode
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.t("默认删除方式", "Default Deletion Mode"))
-                                    .font(.subheadline.weight(.medium))
-                                Text(L10n.t("推荐保持「移到废纸篓」，误删随时可恢复", "Recommended: Move to Trash for safe recovery"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            DeletionModeBar(mode: $state.deletionMode, compact: true)
-                        }
-                        .padding(14)
-                    }
-                    .neatCard(cornerRadius: 14)
-                }
-
-                // 3. Cleanup History
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.t("清理历史记录", "Cleanup History"))
-                                .font(.headline)
-                            Text(L10n.t(
-                                "NeatMac 已累计为您释放 \(ByteFormat.string(from: state.totalCumulativeFreedBytes))（共 \(state.cleanupHistoryRecords.count) 次清理记录）",
-                                "Total space reclaimed by NeatMac: \(ByteFormat.string(from: state.totalCumulativeFreedBytes)) across \(state.cleanupHistoryRecords.count) sessions"
-                            ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if !state.cleanupHistoryRecords.isEmpty {
-                            Button(L10n.t("清空历史", "Clear History")) {
-                                state.clearCleanupHistory()
-                            }
-                            .buttonStyle(NeatSecondaryButtonStyle())
-                        }
-                    }
-
-                    if state.cleanupHistoryRecords.isEmpty {
-                        HStack(spacing: 10) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .foregroundStyle(.secondary)
-                            Text(L10n.t("暂无清理记录。完成任意一次清理后，此处会记录释放体积与文件摘要，方便随时回查。", "No cleanup history yet. Completed cleanups will be logged here for auditing."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .neatCard(cornerRadius: 14)
-                    } else {
-                        VStack(spacing: 8) {
-                            ForEach(state.cleanupHistoryRecords.prefix(30)) { record in
-                                HStack(alignment: .top, spacing: 12) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(NeatTheme.brandEmerald)
-                                        .padding(.top, 2)
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 6) {
-                                            Text(record.category)
-                                                .font(.subheadline.weight(.semibold))
-                                            NeatBadgePill(text: record.modeTitle, color: NeatTheme.brandIndigo)
-                                            Text(Self.dateFormatter.string(from: record.date))
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        if !record.sampleItems.isEmpty {
-                                            Text(record.sampleItems.prefix(4).joined(separator: "、") + (record.itemCount > 4 ? " …" : ""))
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                    }
-
-                                    Spacer()
-
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text(ByteFormat.string(from: record.freedBytes))
-                                            .font(.subheadline.weight(.bold).monospacedDigit())
-                                            .foregroundStyle(NeatTheme.brandEmerald)
-                                        Text(L10n.t("\(record.itemCount) 项", "\(record.itemCount) items"))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .padding(12)
-                                .neatCard(cornerRadius: 12)
-                            }
-                        }
-                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            // Segmented Tab Bar
+            HStack(spacing: 4) {
+                ForEach(SettingsTab.allCases) { tab in
+                    let isSelected = selectedTab == tab
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            selectedTab = tab
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: tab.systemImage)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(tab.title)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                            if tab == .permissions && (!state.fullDiskAccessStatus.isGranted || !state.photoLibraryAuthStatus.canReadPhotos) {
+                                Circle()
+                                    .fill(NeatTheme.brandAmber)
+                                    .frame(width: 6, height: 6)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.13) : Color.white.opacity(0.92))
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.8), lineWidth: 0.8)
+                                    )
+                                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.07), radius: 5, y: 2)
+                                    .matchedGeometryEffect(id: "settingsTabPill", in: tabNS)
+                            }
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .neatLiquidGlass(in: Capsule(), tint: Color.primary.opacity(0.03), interactive: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
+
+            // Tab Content
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch selectedTab {
+                    case .appearance:
+                        appearanceTabView
+                    case .general:
+                        generalTabView
+                    case .permissions:
+                        permissionsTabView
+                    case .history:
+                        historyTabView
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+            }
         }
         .onAppear {
             state.refreshSystemPermissions()
         }
     }
 
+    // MARK: - 1. Appearance & Themes Tab
+
+    private var appearanceTabView: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("主题风格", "Theme Presets"))
+                            .font(.headline)
+                        Text(L10n.t("内置 4 套精选主题，实时切换窗口氛围与卡片层次。", "4 curated presets that live-update canvas atmosphere and card depth."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(AppThemePreset.allCases) { preset in
+                        themePresetCard(preset)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.t("配色与材质", "Accent & Material"))
+                    .font(.headline)
+
+                VStack(spacing: 0) {
+                    // Accent Color Picker
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.t("界面强调色", "Accent Color"))
+                                .font(.subheadline.weight(.medium))
+                            Text(L10n.t("默认随左侧功能模块自动变化，也可固定为单一主色调", "Adapts to each module by default, or lock to a unified tint"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            ForEach(AppAccentChoice.allCases) { choice in
+                                accentSwatchButton(choice)
+                            }
+                        }
+                    }
+                    .padding(14)
+
+                    Divider().opacity(0.45)
+
+                    // Liquid Glass Toggle
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(L10n.t("液态玻璃效果（Liquid Glass）", "Liquid Glass Effects"))
+                                    .font(.subheadline.weight(.medium))
+                                NeatBadgePill(text: "macOS", color: NeatTheme.brandCyan)
+                            }
+                            Text(L10n.t("为悬浮提示气泡、标签栏与卡片边缘启用通透折射高光，兼顾原生兼容与流畅度", "Enables translucent glass refraction on floating HUDs, bars, and card edges"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $state.enableLiquidGlass)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
+                    .padding(14)
+                }
+                .neatCard(cornerRadius: 14)
+            }
+        }
+    }
+
+    private func themePresetCard(_ preset: AppThemePreset) -> some View {
+        let isSelected = state.appThemePreset == preset
+        let colors = preset.previewColors
+
+        return Button {
+            withAnimation(NeatTheme.snappySpring) {
+                state.appThemePreset = preset
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                // Mini macOS window preview
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(colors[0])
+                        .overlay(
+                            RadialGradient(
+                                colors: [colors[1].opacity(0.45), .clear],
+                                center: .topTrailing,
+                                startRadius: 4,
+                                endRadius: 90
+                            )
+                        )
+                        .overlay(
+                            RadialGradient(
+                                colors: [colors[2].opacity(0.32), .clear],
+                                center: .bottomLeading,
+                                startRadius: 4,
+                                endRadius: 80
+                            )
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                    HStack(spacing: 6) {
+                        // Mini sidebar
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 3) {
+                                Circle().fill(Color.red.opacity(0.8)).frame(width: 5, height: 5)
+                                Circle().fill(Color.yellow.opacity(0.8)).frame(width: 5, height: 5)
+                                Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5)
+                            }
+                            RoundedRectangle(cornerRadius: 3).fill(colors[1].opacity(0.65)).frame(width: 34, height: 6)
+                            RoundedRectangle(cornerRadius: 3).fill((preset.isDark ? Color.white : Color.black).opacity(0.16)).frame(width: 28, height: 5)
+                            RoundedRectangle(cornerRadius: 3).fill((preset.isDark ? Color.white : Color.black).opacity(0.12)).frame(width: 30, height: 5)
+                            Spacer()
+                        }
+                        .padding(7)
+                        .frame(width: 50)
+                        .background((preset.isDark ? Color.white : Color.black).opacity(0.06))
+
+                        // Mini content cards
+                        VStack(alignment: .leading, spacing: 5) {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(preset.cardFillColor)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(preset.cardBorderColor, lineWidth: 0.7))
+                                .frame(height: 22)
+                            HStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(preset.cardFillColor)
+                                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(preset.cardBorderColor, lineWidth: 0.7))
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(colors[1].opacity(0.24))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(colors[1].opacity(0.45), lineWidth: 0.7))
+                            }
+                            .frame(height: 26)
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.trailing, 8)
+                    }
+                }
+                .frame(height: 70)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                )
+
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(preset.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if preset == .auroraGlass || preset == .dawnIvory {
+                                NeatBadgePill(text: L10n.t("精选", "Special"), color: colors[1])
+                            }
+                        }
+                        Text(preset.subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(isSelected ? colors[1] : Color.secondary.opacity(0.4))
+                }
+            }
+            .padding(12)
+            .neatCard(cornerRadius: 14, isHighlighted: isSelected, accent: colors[1])
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func accentSwatchButton(_ choice: AppAccentChoice) -> some View {
+        let isSelected = state.appAccentChoice == choice
+        return Button {
+            withAnimation(NeatTheme.snappySpring) {
+                state.appAccentChoice = choice
+            }
+        } label: {
+            ZStack {
+                if choice == .dynamic {
+                    Circle()
+                        .fill(
+                            AngularGradient(
+                                colors: [NeatTheme.brandIndigo, NeatTheme.brandCyan, NeatTheme.brandEmerald, NeatTheme.brandAmber, NeatTheme.brandRose, NeatTheme.brandIndigo],
+                                center: .center
+                            )
+                        )
+                } else {
+                    Circle()
+                        .fill(choice.swatchColor)
+                }
+                if isSelected {
+                    Circle()
+                        .strokeBorder(Color.white, lineWidth: 2)
+                        .padding(2)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .shadow(color: isSelected ? choice.swatchColor.opacity(0.45) : .clear, radius: 4, y: 1)
+            .scaleEffect(isSelected ? 1.12 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .help(choice.title)
+    }
+
+    // MARK: - 2. General Preferences Tab
+
+    private var generalTabView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("通用与行为偏好", "General Behavior"))
+                .font(.headline)
+
+            VStack(spacing: 0) {
+                // Language
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("界面语言 / Language", "Language / 界面语言"))
+                            .font(.subheadline.weight(.medium))
+                        Text(L10n.t("切换简体中文或 English，立即生效", "Switch between Simplified Chinese and English immediately"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("", selection: $state.appLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 250)
+                }
+                .padding(14)
+
+                Divider().opacity(0.45)
+
+                // Launch at Login
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("开机自动启动", "Launch at Login"))
+                            .font(.subheadline.weight(.medium))
+                        Text(L10n.t("随 macOS 登录自动在菜单栏运行，持续守护废纸篓残留提醒", "Start automatically in the menu bar on login for Trash Monitor"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if state.launchAtLoginStatus == .requiresApproval {
+                        Button(L10n.t("在系统设置中批准", "Approve in Settings")) {
+                            SystemPermissionsService.openLoginItemsSettings()
+                        }
+                        .buttonStyle(NeatSecondaryButtonStyle())
+                    }
+                    Toggle("", isOn: Binding(
+                        get: { state.launchAtLoginStatus.isEnabled },
+                        set: { enabled in state.setLaunchAtLogin(enabled) }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                }
+                .padding(14)
+
+                Divider().opacity(0.45)
+
+                // Trash Monitor
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("应用废纸篓监控", "App Trash Monitor"))
+                            .font(.subheadline.weight(.medium))
+                        Text(L10n.t("当您将 .app 拖入废纸篓时，自动弹出提醒清理遗留关联文件", "Notify automatically to remove leftover files when an app is moved to Trash"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $state.isTrashMonitorEnabled)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                .padding(14)
+
+                Divider().opacity(0.45)
+
+                // Default Deletion Mode
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("默认删除方式", "Default Deletion Mode"))
+                            .font(.subheadline.weight(.medium))
+                        Text(L10n.t("推荐保持「移到废纸篓」，误删随时可恢复", "Recommended: Move to Trash for safe recovery"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    DeletionModeBar(mode: $state.deletionMode, compact: true)
+                }
+                .padding(14)
+            }
+            .neatCard(cornerRadius: 14)
+        }
+    }
+
+    // MARK: - 3. Permissions Tab
+
+    private var permissionsTabView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.t("macOS 系统授权状态", "macOS System Permissions"))
+                    .font(.headline)
+                Text(L10n.t("所有权限均按需使用，NeatMac 严格遵循最小权限原则并保护系统与个人核心目录。", "Permissions are requested only when needed and strictly respect macOS safety boundaries."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 12) {
+                permissionCard(
+                    title: L10n.t("完全磁盘访问权限", "Full Disk Access"),
+                    subtitle: L10n.t("扫描系统缓存、废纸篓与应用深度残留所需", "Required to scan protected caches, Trash & app leftovers"),
+                    icon: "internaldrive.fill",
+                    isOK: state.fullDiskAccessStatus.isGranted,
+                    statusText: state.fullDiskAccessStatus.isGranted
+                        ? L10n.t("已授权", "Granted")
+                        : L10n.t("建议开启", "Recommended"),
+                    actionTitle: L10n.t("前往系统设置", "Open Settings")
+                ) {
+                    SystemPermissionsService.openFullDiskAccessSettings()
+                }
+
+                permissionCard(
+                    title: L10n.t("系统照片图库权限", "Photos Library Access"),
+                    subtitle: L10n.t("读取 Apple 照片与 iCloud 缩略图并移入最近删除", "Needed for Apple Photos / iCloud similarity scanning"),
+                    icon: "photo.on.rectangle.angled",
+                    isOK: state.photoLibraryAuthStatus.canReadPhotos,
+                    statusText: state.photoLibraryAuthStatus.canReadPhotos
+                        ? L10n.t("已授权", "Granted")
+                        : L10n.t("未授权", "Not Granted"),
+                    actionTitle: state.photoLibraryAuthStatus == .notDetermined
+                        ? L10n.t("立即请求授权", "Request Access")
+                        : L10n.t("前往系统设置", "Open Settings")
+                ) {
+                    if state.photoLibraryAuthStatus == .notDetermined {
+                        Task { await state.requestPhotoLibraryPermission() }
+                    } else {
+                        SystemPermissionsService.openPhotosPrivacySettings()
+                    }
+                }
+            }
+        }
+    }
+
     private func permissionCard(
         title: String,
         subtitle: String,
+        icon: String,
         isOK: Bool,
         statusText: String,
         actionTitle: String,
         action: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Circle()
-                    .fill(isOK ? NeatTheme.brandEmerald : NeatTheme.brandAmber)
-                    .frame(width: 9, height: 9)
+        let tint = isOK ? NeatTheme.brandEmerald : NeatTheme.brandAmber
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(tint.opacity(0.14))
+                        .frame(width: 32, height: 32)
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                NeatBadgePill(text: statusText, color: isOK ? NeatTheme.brandEmerald : NeatTheme.brandAmber)
+                NeatBadgePill(text: statusText, color: tint)
             }
             Text(subtitle)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
             HStack {
                 Spacer()
                 Button(actionTitle, action: action)
                     .buttonStyle(NeatSecondaryButtonStyle())
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(15)
+        .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
         .neatCard(cornerRadius: 14, isHighlighted: !isOK, accent: NeatTheme.brandAmber)
+    }
+
+    // MARK: - 4. Cleanup History Tab
+
+    private var historyTabView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Summary Banner Card
+            HStack(spacing: 16) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(NeatTheme.brandEmerald.opacity(0.16))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "leaf.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(NeatTheme.brandEmerald)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t("累计释放空间", "Total Space Reclaimed"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(ByteFormat.string(from: state.totalCumulativeFreedBytes))
+                        .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(NeatTheme.brandEmerald)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(L10n.t("清理次数", "Sessions"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("\(state.cleanupHistoryRecords.count)")
+                        .font(.title2.bold().monospacedDigit())
+                }
+            }
+            .padding(16)
+            .neatCard(cornerRadius: 14)
+
+            if state.cleanupHistoryRecords.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(.secondary)
+                    Text(L10n.t("暂无清理记录。完成任意一次清理后，此处会记录释放体积与文件摘要，方便随时回查。", "No cleanup history yet. Completed cleanups will be logged here for auditing."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .neatCard(cornerRadius: 14)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(state.cleanupHistoryRecords.prefix(40)) { record in
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(NeatTheme.brandEmerald)
+                                .padding(.top, 2)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(record.category)
+                                        .font(.subheadline.weight(.semibold))
+                                    NeatBadgePill(text: record.modeTitle, color: NeatTheme.brandIndigo)
+                                    Text(Self.dateFormatter.string(from: record.date))
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                if !record.sampleItems.isEmpty {
+                                    Text(record.sampleItems.prefix(4).joined(separator: "、") + (record.itemCount > 4 ? " …" : ""))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+
+                            Spacer()
+
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(ByteFormat.string(from: record.freedBytes))
+                                    .font(.subheadline.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(NeatTheme.brandEmerald)
+                                Text(L10n.t("\(record.itemCount) 项", "\(record.itemCount) items"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(12)
+                        .neatCard(cornerRadius: 12)
+                    }
+                }
+            }
+        }
     }
 }

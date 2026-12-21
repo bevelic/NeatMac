@@ -277,6 +277,7 @@ struct LiquidGlassToastModifier: ViewModifier {
     var isCapsule: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
 
     func body(content: Content) -> some View {
         Group {
@@ -292,7 +293,7 @@ struct LiquidGlassToastModifier: ViewModifier {
     @ViewBuilder
     private func glassContainer<S: InsettableShape>(_ content: Content, shape: S) -> some View {
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
+        if appearance.enableLiquidGlass, #available(macOS 26.0, *) {
             content
                 .glassEffect(.regular.tint(tint.opacity(colorScheme == .dark ? 0.16 : 0.10)).interactive(), in: shape)
                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12), radius: 16, y: 8)
@@ -454,18 +455,205 @@ struct DeletionSummaryBanner: View {
 struct FloatingBottomDock<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
 
     var body: some View {
         HStack(spacing: 14) {
             content
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(.ultraThinMaterial)
+        .padding(.vertical, 11)
+        .background {
+            if appearance.enableLiquidGlass {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.06 : 0.35),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+            }
+        }
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                .fill(colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
                 .frame(height: 1)
+        }
+    }
+}
+
+/// Reusable quick-select dropdown for common macOS folders + external volumes + custom NSOpenPanel picker.
+struct QuickFolderMenuButton: View {
+    struct FolderPreset: Identifiable, Hashable {
+        let id: String
+        let title: String
+        let systemImage: String
+        let url: URL
+    }
+
+    let currentURL: URL
+    let accent: Color
+    var panelTitle: String = "选择扫描目录"
+    let onSelect: (URL) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static func commonPresets() -> [FolderPreset] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.standardizedFileURL
+
+        let candidates: [(String, String, URL)] = [
+            (L10n.t("个人目录 (~)", "Home (~)"), "house.fill", home),
+            (L10n.t("下载", "Downloads"), "arrow.down.circle.fill", home.appendingPathComponent("Downloads", isDirectory: true)),
+            (L10n.t("桌面", "Desktop"), "menubar.dock.rectangle", home.appendingPathComponent("Desktop", isDirectory: true)),
+            (L10n.t("文稿", "Documents"), "doc.text.fill", home.appendingPathComponent("Documents", isDirectory: true)),
+            (L10n.t("图片", "Pictures"), "photo.fill", home.appendingPathComponent("Pictures", isDirectory: true)),
+            (L10n.t("影片", "Movies"), "film.fill", home.appendingPathComponent("Movies", isDirectory: true)),
+            (L10n.t("音乐", "Music"), "music.note.list", home.appendingPathComponent("Music", isDirectory: true)),
+            (
+                L10n.t("iCloud 云盘", "iCloud Drive"),
+                "icloud.fill",
+                home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+            )
+        ]
+
+        var result: [FolderPreset] = []
+        for (title, icon, url) in candidates {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                result.append(FolderPreset(id: url.standardizedFileURL.path, title: title, systemImage: icon, url: url.standardizedFileURL))
+            }
+        }
+        return result
+    }
+
+    private static func externalVolumes() -> [FolderPreset] {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: URL(fileURLWithPath: "/Volumes", isDirectory: true),
+            includingPropertiesForKeys: [.volumeIsInternalKey, .volumeIsRootFileSystemKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
+        var volumes: [FolderPreset] = []
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: [.volumeIsRootFileSystemKey])
+            if values?.volumeIsRootFileSystem == true { continue }
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                volumes.append(FolderPreset(
+                    id: url.standardizedFileURL.path,
+                    title: url.lastPathComponent,
+                    systemImage: "externaldrive.fill",
+                    url: url.standardizedFileURL
+                ))
+            }
+        }
+        return volumes.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
+
+    private var currentDisplayName: String {
+        let stdPath = currentURL.standardizedFileURL.path
+        if let preset = Self.commonPresets().first(where: { $0.id == stdPath }) {
+            return preset.title
+        }
+        if stdPath == "/" {
+            return "Macintosh HD"
+        }
+        return currentURL.lastPathComponent
+    }
+
+    var body: some View {
+        let presets = Self.commonPresets()
+        let volumes = Self.externalVolumes()
+        let currentPath = currentURL.standardizedFileURL.path
+
+        Menu {
+            Section(L10n.t("常用目录", "Common Folders")) {
+                ForEach(presets) { preset in
+                    Button {
+                        onSelect(preset.url)
+                    } label: {
+                        HStack {
+                            Label(preset.title, systemImage: preset.systemImage)
+                            if preset.id == currentPath {
+                                Spacer()
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !volumes.isEmpty {
+                Section(L10n.t("外接磁盘", "External Drives")) {
+                    ForEach(volumes) { vol in
+                        Button {
+                            onSelect(vol.url)
+                        } label: {
+                            HStack {
+                                Label(vol.title, systemImage: vol.systemImage)
+                                if vol.id == currentPath {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            Button {
+                chooseCustomDirectory()
+            } label: {
+                Label(L10n.t("选择任意目录…", "Choose Custom Folder…"), systemImage: "folder.badge.plus")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(accent)
+                Text(currentDisplayName)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
+        .help(currentURL.path)
+    }
+
+    private func chooseCustomDirectory() {
+        let panel = NSOpenPanel()
+        panel.title = panelTitle
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = currentURL
+        if panel.runModal() == .OK, let url = panel.url {
+            onSelect(url.standardizedFileURL)
         }
     }
 }

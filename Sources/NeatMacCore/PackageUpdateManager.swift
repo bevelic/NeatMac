@@ -306,11 +306,16 @@ public struct PackageUpdateManager: Sendable {
         case .cargo:
             args = ["install", item.name]
         case .rubygems:
-            args = ["update", item.name]
+            if bin == "/usr/bin/gem" {
+                args = ["update", "--user-install", "--no-document", item.name]
+            } else {
+                args = ["update", "--no-document", item.name]
+            }
         }
 
         let useSudoAskpass = (item.ecosystem == .homebrew && item.isCask)
         var run = runCommand(executable: bin, arguments: args, timeout: 300, enableSudoAskpass: useSudoAskpass)
+        var usedUserInstallFallback = (item.ecosystem == .rubygems && bin == "/usr/bin/gem")
 
         // PEP 668 fallback: if user explicitly upgrades a pip package on Homebrew Python, retry with --break-system-packages
         if run.exitCode != 0,
@@ -319,9 +324,41 @@ public struct PackageUpdateManager: Sendable {
             run = runCommand(executable: bin, arguments: ["install", "--upgrade", "--break-system-packages", item.name], timeout: 300)
         }
 
+        // RubyGems permission fallback: retry with --user-install when system gem dir is read-only
+        if run.exitCode != 0,
+           item.ecosystem == .rubygems,
+           !usedUserInstallFallback {
+            let combined = run.stderr + "\n" + run.stdout
+            if combined.localizedCaseInsensitiveContains("FilePermissionError")
+                || combined.localizedCaseInsensitiveContains("write permissions") {
+                usedUserInstallFallback = true
+                run = runCommand(executable: bin, arguments: ["update", "--user-install", "--no-document", item.name], timeout: 300)
+            }
+        }
+
         if run.exitCode == 0 {
-            return PackageUpgradeResult(item: item, succeeded: true, message: "已更新至 \(item.latestVersion)")
+            let suffix = usedUserInstallFallback ? "（已安装到用户目录）" : ""
+            return PackageUpgradeResult(item: item, succeeded: true, message: "已更新至 \(item.latestVersion)\(suffix)")
         } else {
+            let combined = run.stderr + "\n" + run.stdout
+            if item.ecosystem == .rubygems,
+               combined.localizedCaseInsensitiveContains("FilePermissionError")
+                || combined.localizedCaseInsensitiveContains("write permissions") {
+                return PackageUpgradeResult(
+                    item: item,
+                    succeeded: false,
+                    message: "系统自带 Ruby 目录受权限保护，建议通过 Homebrew 安装 Ruby 或忽略此系统默认 Gem"
+                )
+            }
+            if item.ecosystem == .rubygems,
+               bin == "/usr/bin/gem",
+               combined.localizedCaseInsensitiveContains("requires Ruby version") {
+                return PackageUpgradeResult(
+                    item: item,
+                    succeeded: false,
+                    message: "macOS 系统自带 Ruby 版本过旧，不支持该 Gem 新版本（可安装 Homebrew Ruby 或忽略）"
+                )
+            }
             let conciseError = Self.extractMeaningfulError(stderr: run.stderr, stdout: run.stdout, exitCode: run.exitCode)
             return PackageUpgradeResult(item: item, succeeded: false, message: conciseError)
         }
@@ -746,6 +783,8 @@ public struct PackageUpdateManager: Sendable {
     private func enrichedSearchPaths() -> [String] {
         let home = homeDirectory.path
         var dirs: [String] = [
+            "/opt/homebrew/opt/ruby/bin",
+            "/usr/local/opt/ruby/bin",
             "/opt/homebrew/bin",
             "/opt/homebrew/sbin",
             "/usr/local/bin",
@@ -757,6 +796,9 @@ public struct PackageUpdateManager: Sendable {
             "\(home)/Library/pnpm",
             "\(home)/.pyenv/shims",
             "\(home)/.rbenv/shims",
+            "\(home)/.asdf/shims",
+            "\(home)/.mise/shims",
+            "\(home)/.rvm/bin",
             "\(home)/miniconda3/bin",
             "\(home)/anaconda3/bin",
             "/opt/miniconda3/bin",

@@ -69,21 +69,16 @@ struct LargeFilesView: View {
 
             // Controls bar (Scope + Threshold + Search + Sort)
             HStack(spacing: 10) {
-                Button {
-                    chooseScanDirectory()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(NeatTheme.brandRose)
-                        Text(scopeDisplayName)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                QuickFolderMenuButton(
+                    currentURL: state.largeFileRootURL,
+                    accent: NeatTheme.brandRose,
+                    panelTitle: "选择要扫描大文件的目录或外接磁盘"
+                ) { url in
+                    state.largeFileRootURL = url
+                    if state.hasScannedLargeFiles {
+                        Task { await state.scanLargeFiles() }
                     }
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
-                .help("选择扫描目录（默认个人目录，支持切换外接硬盘或指定文件夹）")
 
                 Picker("大小阈值", selection: $state.largeFileThreshold) {
                     ForEach(LargeFileThreshold.allCases) { threshold in

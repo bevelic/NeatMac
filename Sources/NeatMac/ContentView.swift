@@ -435,9 +435,10 @@ private struct SidebarItemButton: View {
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
 
     var body: some View {
-        let accent = NeatTheme.accent(for: section)
+        let accent = appearance.resolvedAccent(for: section)
 
         Button(action: action) {
             HStack(spacing: 10) {
@@ -479,9 +480,19 @@ private struct SidebarItemButton: View {
                         .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.88))
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(accent.opacity(0.25), lineWidth: 1)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.80),
+                                            accent.opacity(0.30)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 1
+                                )
                         )
-                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05), radius: 5, y: 2)
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06), radius: 6, y: 2)
                         .matchedGeometryEffect(id: "sidebarActivePill", in: namespace)
                 } else if isHovered {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)

@@ -28,6 +28,8 @@ struct NeatMacApp: App {
         Window("NeatMac", id: "main") {
             ContentView(state: appState)
                 .frame(minWidth: 1220, minHeight: 740)
+                .preferredColorScheme(appState.appThemePreset.colorScheme)
+                .environment(\.neatAppearance, appState.neatAppearance)
         }
         .defaultSize(width: 1280, height: 780)
         .windowStyle(.hiddenTitleBar)
@@ -46,6 +48,8 @@ struct NeatMacApp: App {
                     Task { await appState.runSmartScan() }
                 }
             )
+            .preferredColorScheme(appState.appThemePreset.colorScheme)
+            .environment(\.neatAppearance, appState.neatAppearance)
         }
         .menuBarExtraStyle(.window)
     }

@@ -16,7 +16,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case duplicates = "重复文件"
     case startupItems = "启动项管理"
     case exclusions = "排除列表"
-    case settings = "设置与权限"
+    case settings = "设置"
 
     public var id: String { rawValue }
 
@@ -34,7 +34,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .duplicates: return L10n.t("重复文件", "Duplicates")
         case .startupItems: return L10n.t("启动项管理", "Startup Items")
         case .exclusions: return L10n.t("排除列表", "Exclusions")
-        case .settings: return L10n.t("设置与权限", "Settings")
+        case .settings: return L10n.t("设置", "Settings")
         }
     }
 
@@ -122,6 +122,35 @@ public final class AppState {
             L10n.currentLanguage = appLanguage
         }
     }
+
+    // Appearance & Theme state
+    public var appThemePreset: AppThemePreset {
+        didSet {
+            UserDefaults.standard.set(appThemePreset.rawValue, forKey: Self.themePresetKey)
+        }
+    }
+    public var appAccentChoice: AppAccentChoice {
+        didSet {
+            UserDefaults.standard.set(appAccentChoice.rawValue, forKey: Self.accentChoiceKey)
+        }
+    }
+    public var enableLiquidGlass: Bool {
+        didSet {
+            UserDefaults.standard.set(enableLiquidGlass, forKey: Self.liquidGlassKey)
+        }
+    }
+
+    public var neatAppearance: NeatAppearance {
+        NeatAppearance(
+            theme: appThemePreset,
+            accentChoice: appAccentChoice,
+            enableLiquidGlass: enableLiquidGlass
+        )
+    }
+
+    private static let themePresetKey = "NeatMac.appThemePreset"
+    private static let accentChoiceKey = "NeatMac.appAccentChoice"
+    private static let liquidGlassKey = "NeatMac.enableLiquidGlass"
 
     // Services
     public let safetyPolicy = SafetyPolicy()
@@ -230,7 +259,7 @@ public final class AppState {
     public var isScanningDuplicates = false
     public var hasScannedDuplicates = false
     public var duplicateScanProgress: DuplicateScanProgress?
-    public var duplicateRootURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
+    public var duplicateRootURL: URL = FileManager.default.homeDirectoryForCurrentUser
     public var duplicateMinSize: DuplicateMinSize = .mb1
     public var selectedDuplicateIDs: Set<String> = []
     private var duplicateScanCancelBox: ScanCancelFlag?
@@ -351,6 +380,26 @@ public final class AppState {
             var initialOptions = PhotoScanOptions()
             initialOptions.analysisResolutionPreset = PhotoAnalysisResolutionPreset.closest(to: savedAnalysisDim)
             self.photoScanOptions = initialOptions
+        }
+
+        if let rawTheme = UserDefaults.standard.string(forKey: Self.themePresetKey),
+           let preset = AppThemePreset(rawValue: rawTheme) {
+            self.appThemePreset = preset
+        } else {
+            self.appThemePreset = .midnightDark
+        }
+
+        if let rawAccent = UserDefaults.standard.string(forKey: Self.accentChoiceKey),
+           let choice = AppAccentChoice(rawValue: rawAccent) {
+            self.appAccentChoice = choice
+        } else {
+            self.appAccentChoice = .dynamic
+        }
+
+        if UserDefaults.standard.object(forKey: Self.liquidGlassKey) == nil {
+            self.enableLiquidGlass = true
+        } else {
+            self.enableLiquidGlass = UserDefaults.standard.bool(forKey: Self.liquidGlassKey)
         }
 
         if UserDefaults.standard.object(forKey: Self.trashMonitorKey) == nil {

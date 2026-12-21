@@ -167,17 +167,66 @@ struct PhotoCleanerView: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 8) {
-                Button {
-                    state.showPhotoAISettingsSheet = true
+                Menu {
+                    if state.photoAIProfiles.isEmpty {
+                        Text(L10n.t("尚未配置识图模型", "No vision models configured"))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Section(L10n.t("切换已配置模型", "Switch Configured Model")) {
+                            ForEach(state.photoAIProfiles) { profile in
+                                let isActive = profile.id == state.activePhotoAIProfile?.id
+                                Button {
+                                    state.setActivePhotoAIProfile(profile.id)
+                                    state.statusMessage = "已切换识图模型为「\(profile.name)」"
+                                } label: {
+                                    HStack {
+                                        Text("\(profile.name) · \(profile.model)")
+                                        if isActive {
+                                            Spacer()
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    Button {
+                        state.showPhotoAISettingsSheet = true
+                    } label: {
+                        Label(L10n.t("配置模型…", "Configure Models…"), systemImage: "slider.horizontal.3")
+                    }
                 } label: {
-                    Label(state.activePhotoAIProfile?.name ?? L10n.t("大模型设置", "AI Models"), systemImage: "slider.horizontal.3")
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: 145)
+                    let activeName = state.activePhotoAIProfile?.name ?? L10n.t("未配置", "Not Set")
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles.rectangle.stack")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(accent)
+                        Text(L10n.t("识图模型（\(activeName)）", "Vision Model (\(activeName))"))
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 190)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                    )
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
+                .menuStyle(.borderlessButton)
                 .fixedSize(horizontal: true, vertical: false)
-                .help(L10n.t("配置 OpenAI / Gemini / Claude / 通义千问 / Ollama 等视觉大模型", "Configure OpenAI / Gemini / Claude / Qwen / Ollama vision models"))
+                .help(L10n.t("快速切换已配置的视觉大模型，或打开模型配置页面", "Switch configured vision models or open model settings"))
 
                 if !state.similarPhotoGroups.isEmpty {
                     Button {

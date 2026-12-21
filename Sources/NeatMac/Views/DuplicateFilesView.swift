@@ -68,20 +68,16 @@ struct DuplicateFilesView: View {
 
             // Controls bar
             HStack(spacing: 10) {
-                Button {
-                    chooseFolder()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(NeatTheme.accent(for: .duplicates))
-                        Text(scopeTitle)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                QuickFolderMenuButton(
+                    currentURL: state.duplicateRootURL,
+                    accent: NeatTheme.accent(for: .duplicates),
+                    panelTitle: "选择要扫描重复文件的目录"
+                ) { url in
+                    state.duplicateRootURL = url
+                    state.hasScannedDuplicates = false
+                    state.duplicateGroups = []
+                    state.selectedDuplicateIDs = []
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
 
                 Picker("最小文件", selection: $state.duplicateMinSize) {
                     ForEach(DuplicateMinSize.allCases) { item in

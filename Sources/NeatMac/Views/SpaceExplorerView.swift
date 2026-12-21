@@ -3,7 +3,29 @@ import NeatMacCore
 import SwiftUI
 
 struct SpaceExplorerView: View {
+    enum DisplayMode: String, CaseIterable, Identifiable {
+        case list
+        case pie
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .list: return L10n.t("列表", "List")
+            case .pie: return L10n.t("饼图", "Pie Chart")
+            }
+        }
+        var systemImage: String {
+            switch self {
+            case .list: return "list.bullet"
+            case .pie: return "chart.pie.fill"
+            }
+        }
+    }
+
     @Bindable var state: AppState
+    @State private var displayMode: DisplayMode = .list
+    @Namespace private var modeNS
+    @Environment(\.colorScheme) private var colorScheme
 
     private var totalListedBytes: Int64 {
         state.spaceExplorerEntries.reduce(0) { $0 + $1.size }
@@ -127,6 +149,40 @@ struct SpaceExplorerView: View {
                 }
 
                 Spacer()
+
+                // View mode switcher: List / Pie Chart
+                HStack(spacing: 3) {
+                    ForEach(DisplayMode.allCases) { mode in
+                        let isSelected = displayMode == mode
+                        Button {
+                            withAnimation(NeatTheme.snappySpring) {
+                                displayMode = mode
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: mode.systemImage)
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(mode.title)
+                                    .font(.caption.weight(isSelected ? .semibold : .medium))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.92))
+                                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06), radius: 4, y: 1)
+                                        .matchedGeometryEffect(id: "spaceModePill", in: modeNS)
+                                }
+                            }
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .neatLiquidGlass(in: Capsule(), tint: Color.primary.opacity(0.03), interactive: true)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
@@ -155,6 +211,23 @@ struct SpaceExplorerView: View {
                     subtitle: "当前文件夹中没有可见的子项目。",
                     accent: NeatTheme.brandTeal
                 )
+            } else if displayMode == .pie {
+                SpacePieChartWorkspace(
+                    entries: state.spaceExplorerEntries,
+                    totalBytes: max(totalListedBytes, 1),
+                    directoryTitle: displayTitle(for: state.spaceExplorerCurrentURL),
+                    canDelete: { entry in
+                        !state.safetyPolicy.isProtectedCoreUserPath(entry.url) && !state.safetyPolicy.isSystemManagedPath(entry.url)
+                    },
+                    onDrillDown: { entry in
+                        guard entry.canDrillDown else { return }
+                        Task { await state.scanSpaceExplorer(directory: entry.url) }
+                    },
+                    onDelete: { entry in
+                        state.requestDeleteSpaceEntry(entry)
+                    }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -177,6 +250,7 @@ struct SpaceExplorerView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
                 }
+                .transition(.opacity)
             }
         }
         .task {
@@ -293,6 +367,347 @@ private struct SpaceEntryRowCard: View {
         }
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering }
+        }
+    }
+}
+
+// MARK: - Interactive Smooth Donut Pie Chart Mode
+
+private struct SpacePieSlice: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let size: Int64
+    let fraction: Double
+    let startAngle: Double
+    let endAngle: Double
+    let color: Color
+    let entry: SpaceExplorerEntry?
+    let otherCount: Int
+
+    static func == (lhs: SpacePieSlice, rhs: SpacePieSlice) -> Bool {
+        lhs.id == rhs.id && lhs.size == rhs.size && lhs.startAngle == rhs.startAngle && lhs.endAngle == rhs.endAngle
+    }
+}
+
+private struct DonutSliceShape: Shape {
+    var startAngle: Double
+    var endAngle: Double
+    var innerRatio: CGFloat
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(startAngle, endAngle) }
+        set {
+            startAngle = newValue.first
+            endAngle = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outerRadius = min(rect.width, rect.height) / 2
+        let innerRadius = outerRadius * innerRatio
+
+        let span = endAngle - startAngle
+        guard span > 0.001 else { return Path() }
+
+        let gapDeg = span > 4 ? 1.1 : 0.0
+        let a0 = Angle.degrees(startAngle - 90 + gapDeg / 2)
+        let a1 = Angle.degrees(endAngle - 90 - gapDeg / 2)
+
+        var path = Path()
+        path.addArc(center: center, radius: outerRadius, startAngle: a0, endAngle: a1, clockwise: false)
+        path.addArc(center: center, radius: innerRadius, startAngle: a1, endAngle: a0, clockwise: true)
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct SpacePieChartWorkspace: View {
+    let entries: [SpaceExplorerEntry]
+    let totalBytes: Int64
+    let directoryTitle: String
+    let canDelete: (SpaceExplorerEntry) -> Bool
+    let onDrillDown: (SpaceExplorerEntry) -> Void
+    let onDelete: (SpaceExplorerEntry) -> Void
+
+    @State private var hoveredSliceID: String?
+    @State private var revealProgress: Double = 0
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let palette: [Color] = [
+        NeatTheme.brandTeal,
+        NeatTheme.brandBlue,
+        NeatTheme.brandIndigo,
+        NeatTheme.brandViolet,
+        NeatTheme.brandRose,
+        NeatTheme.brandCoral,
+        NeatTheme.brandAmber,
+        NeatTheme.brandEmerald,
+        Color(red: 0.46, green: 0.54, blue: 0.68)
+    ]
+
+    private var slices: [SpacePieSlice] {
+        let positive = entries.filter { $0.size > 0 }
+        let total = max(Double(positive.reduce(0) { $0 + $1.size }), 1)
+        let maxPrimary = 8
+
+        var items: [(id: String, title: String, size: Int64, entry: SpaceExplorerEntry?, otherCount: Int)] = []
+        for entry in positive.prefix(maxPrimary) {
+            items.append((entry.id, entry.name, entry.size, entry, 0))
+        }
+        if positive.count > maxPrimary {
+            let rest = positive.dropFirst(maxPrimary)
+            let restBytes = rest.reduce(0) { $0 + $1.size }
+            if restBytes > 0 {
+                items.append(("__others__", L10n.t("其他 (\(rest.count) 项)", "Others (\(rest.count))"), restBytes, nil, rest.count))
+            }
+        }
+
+        var cursor: Double = 0
+        return items.enumerated().map { idx, item in
+            let fraction = Double(item.size) / total
+            let start = cursor
+            let end = (idx == items.count - 1) ? 360.0 : min(360.0, cursor + fraction * 360.0)
+            cursor = end
+            let color = Self.palette[idx % Self.palette.count]
+            return SpacePieSlice(
+                id: item.id,
+                title: item.title,
+                size: item.size,
+                fraction: fraction,
+                startAngle: start,
+                endAngle: end,
+                color: color,
+                entry: item.entry,
+                otherCount: item.otherCount
+            )
+        }
+    }
+
+    private var activeSlice: SpacePieSlice? {
+        guard let hoveredSliceID else { return nil }
+        return slices.first { $0.id == hoveredSliceID }
+    }
+
+    private var animationKey: String {
+        "\(directoryTitle)-\(entries.count)-\(totalBytes)"
+    }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            // Left: Interactive Donut Chart Card
+            VStack(spacing: 14) {
+                ZStack {
+                    // Subtle backdrop track
+                    Circle()
+                        .stroke(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05), lineWidth: 52)
+                        .frame(width: 244, height: 244)
+
+                    // Donut slices
+                    ZStack {
+                        ForEach(slices) { slice in
+                            let isHovered = hoveredSliceID == slice.id
+                            let isDimmed = hoveredSliceID != nil && !isHovered
+                            let animatedStart = slice.startAngle * revealProgress
+                            let animatedEnd = slice.endAngle * revealProgress
+                            let shape = DonutSliceShape(startAngle: animatedStart, endAngle: animatedEnd, innerRatio: 0.56)
+
+                            shape
+                                .fill(
+                                    LinearGradient(
+                                        colors: [slice.color, slice.color.opacity(0.76)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .overlay(
+                                    shape.stroke(
+                                        Color.white.opacity(isHovered ? 0.55 : (colorScheme == .dark ? 0.14 : 0.40)),
+                                        lineWidth: isHovered ? 1.5 : 0.75
+                                    )
+                                )
+                                .scaleEffect(isHovered ? 1.045 : 1.0)
+                                .opacity(isDimmed ? 0.45 : 1.0)
+                                .shadow(
+                                    color: isHovered ? slice.color.opacity(0.45) : Color.black.opacity(0.08),
+                                    radius: isHovered ? 14 : 4,
+                                    y: isHovered ? 4 : 2
+                                )
+                                .contentShape(shape)
+                                .onHover { hovering in
+                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                                        if hovering {
+                                            hoveredSliceID = slice.id
+                                        } else if hoveredSliceID == slice.id {
+                                            hoveredSliceID = nil
+                                        }
+                                    }
+                                }
+                                .onTapGesture {
+                                    if let entry = slice.entry, entry.canDrillDown {
+                                        onDrillDown(entry)
+                                    }
+                                }
+                        }
+                    }
+                    .frame(width: 296, height: 296)
+
+                    // Center readout
+                    VStack(spacing: 4) {
+                        if let slice = activeSlice {
+                            Text(slice.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: 132)
+                            Text(ByteFormat.string(from: slice.size))
+                                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(slice.color)
+                                .contentTransition(.numericText())
+                            Text(String(format: "%.1f%%", slice.fraction * 100))
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.numericText())
+                            if slice.entry?.canDrillDown == true {
+                                Text(L10n.t("点击下钻", "Click to open"))
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(slice.color.opacity(0.85))
+                                    .padding(.top, 1)
+                            }
+                        } else {
+                            Text(directoryTitle)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: 132)
+                            Text(ByteFormat.string(from: totalBytes))
+                                .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(.primary)
+                                .contentTransition(.numericText())
+                            Text(L10n.t("共 \(entries.count) 项", "\(entries.count) items"))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
+                .padding(.top, 10)
+
+                Text(L10n.t("悬停扇区查看详情 · 点击文件夹扇区可逐层下钻", "Hover slices for details · Click folders to drill down"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(20)
+            .frame(width: 360)
+            .frame(maxHeight: .infinity)
+            .neatCard(cornerRadius: 16)
+
+            // Right: Synchronized Interactive Legend List
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(slices) { slice in
+                        let isHovered = hoveredSliceID == slice.id
+                        HStack(spacing: 11) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(slice.color)
+                                .frame(width: 10, height: 28)
+
+                            if let entry = slice.entry {
+                                FileIconView(url: entry.url, size: 24)
+                            } else {
+                                Image(systemName: "ellipsis.circle.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(slice.color)
+                                    .frame(width: 24)
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(slice.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(1)
+                                    if let entry = slice.entry, entry.canDrillDown {
+                                        NeatBadgePill(text: "\(entry.childCount) 项", color: slice.color)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Text(ByteFormat.string(from: slice.size))
+                                        .font(.subheadline.weight(.bold).monospacedDigit())
+                                        .foregroundStyle(isHovered ? slice.color : .primary)
+                                    Text(String(format: "%.1f%%", slice.fraction * 100))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 44, alignment: .trailing)
+                                }
+
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.primary.opacity(0.07))
+                                        Capsule()
+                                            .fill(slice.color)
+                                            .frame(width: max(4, geo.size.width * CGFloat(slice.fraction * revealProgress)))
+                                    }
+                                }
+                                .frame(height: 4.5)
+                            }
+
+                            if let entry = slice.entry {
+                                HStack(spacing: 2) {
+                                    NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: NeatTheme.brandIndigo) {
+                                        RunningAppController.revealInFinder(entry.url)
+                                    }
+                                    if canDelete(entry) {
+                                        NeatIconActionButton(systemImage: "trash", helpText: "移到废纸篓 / 删除", tint: NeatTheme.brandCoral) {
+                                            onDelete(entry)
+                                        }
+                                    }
+                                    if entry.canDrillDown {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(isHovered ? slice.color : Color.secondary.opacity(0.45))
+                                            .frame(width: 18)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .neatCard(cornerRadius: 12, isHighlighted: isHovered, accent: slice.color)
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                                if hovering {
+                                    hoveredSliceID = slice.id
+                                } else if hoveredSliceID == slice.id {
+                                    hoveredSliceID = nil
+                                }
+                            }
+                        }
+                        .onTapGesture {
+                            if let entry = slice.entry, entry.canDrillDown {
+                                onDrillDown(entry)
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 16)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
+        .onAppear {
+            revealProgress = 0
+            withAnimation(.spring(response: 0.62, dampingFraction: 0.84)) {
+                revealProgress = 1
+            }
+        }
+        .onChange(of: animationKey) { _, _ in
+            hoveredSliceID = nil
+            revealProgress = 0
+            withAnimation(.spring(response: 0.56, dampingFraction: 0.84)) {
+                revealProgress = 1
+            }
         }
     }
 }
