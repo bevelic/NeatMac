@@ -22,7 +22,7 @@ struct LeftoverCleanerView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("残留文件清理")
                         .font(.title2.bold())
-                    Text("对照当前全部已安装应用与白名单，智能扫描已卸载应用遗留的孤儿文件。")
+                    Text("对照已安装应用，找出已卸载软件遗留的配置与缓存文件。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -1027,7 +1027,7 @@ public final class AppState {
             scannedCount: 0,
             matchedCount: 0,
             matchedBytes: 0,
-            currentFolder: "正在通过 Spotlight 极速索引检索…"
+            currentFolder: "正在通过 Spotlight 索引检索…"
         )
 
         let scanner = largeFileScanner

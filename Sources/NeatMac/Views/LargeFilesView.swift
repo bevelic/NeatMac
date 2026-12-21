@@ -35,7 +35,7 @@ struct LargeFilesView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("大文件清理")
                         .font(.title2.bold())
-                    Text("自动跳过系统文件、.app 应用包与 iCloud 云端占位符，快速找出占用空间的超大个人文件。")
+                    Text("自动跳过系统文件、应用包与云端占位符，找出占用空间的大文件。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -156,11 +156,11 @@ struct LargeFilesView: View {
                         ? "已扫描 \(p.scannedCount) 个文件，发现 \(p.matchedCount) 个大文件（\(ByteFormat.string(from: p.matchedBytes))）· \(p.currentFolder)"
                         : p.currentFolder
                 } else {
-                    "正在通过 Spotlight 极速索引检索 \(scopeDisplayName)…"
+                    "正在通过 Spotlight 索引检索 \(scopeDisplayName)…"
                 }
                 VStack(spacing: 12) {
                     ScanningRadarView(
-                        title: "正在极速扫描大文件",
+                        title: "正在扫描大文件",
                         subtitle: progressText,
                         accent: NeatTheme.brandRose,
                         symbol: "externaldrive.fill"

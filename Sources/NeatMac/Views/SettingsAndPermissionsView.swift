@@ -178,7 +178,7 @@ struct SettingsAndPermissionsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("主题风格", "Theme Presets"))
                             .font(.headline)
-                        Text(L10n.t("内置 4 套精选主题，实时切换窗口氛围与卡片层次。", "4 curated presets that live-update canvas atmosphere and card depth."))
+                        Text(L10n.t("选择界面主题，切换后立即生效。", "Pick an appearance theme; applies immediately."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -197,7 +197,7 @@ struct SettingsAndPermissionsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.t("个性应用图标（App Icon）", "Custom App Icon"))
                         .font(.headline)
-                    Text(L10n.t("提供 6 款不同风格的原生高清图标，点击立即切换程序坞（Dock）与窗口品牌图标。", "Choose from 6 native high-res icon styles; updates Dock and sidebar emblem instantly."))
+                    Text(L10n.t("选择应用图标样式，立即更新程序坞与窗口图标。", "Choose an app icon style to update the Dock and sidebar immediately."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -245,7 +245,7 @@ struct SettingsAndPermissionsView: View {
                                     .font(.subheadline.weight(.medium))
                                 NeatBadgePill(text: "macOS", color: NeatTheme.brandCyan)
                             }
-                            Text(L10n.t("为悬浮提示气泡、标签栏与卡片边缘启用通透折射高光，兼顾原生兼容与流畅度", "Enables translucent glass refraction on floating HUDs, bars, and card edges"))
+                            Text(L10n.t("在提示气泡、标签栏与控件上启用 macOS 液态玻璃质感", "Enable macOS Liquid Glass surfaces on HUDs, tabs, and controls"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -293,15 +293,16 @@ struct SettingsAndPermissionsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Picker("", selection: $state.toastDurationSeconds) {
-                        Text("2 秒").tag(2.0)
-                        Text("3 秒").tag(3.0)
-                        Text("5 秒").tag(5.0)
-                        Text("8 秒").tag(8.0)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
+                    NeatSegmentedControl(
+                        options: [
+                            NeatSegmentedOption(value: 2.0, title: L10n.t("2 秒", "2s")),
+                            NeatSegmentedOption(value: 3.0, title: L10n.t("3 秒", "3s")),
+                            NeatSegmentedOption(value: 5.0, title: L10n.t("5 秒", "5s")),
+                            NeatSegmentedOption(value: 8.0, title: L10n.t("8 秒", "8s"))
+                        ],
+                        selection: $state.toastDurationSeconds,
+                        compact: true
+                    )
                 }
                 .padding(14)
                 .neatCard(cornerRadius: 14)
@@ -561,14 +562,13 @@ struct SettingsAndPermissionsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Picker("", selection: $state.appLanguage) {
-                        ForEach(AppLanguage.allCases) { lang in
-                            Text(lang.displayName).tag(lang)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 250)
+                    NeatSegmentedControl(
+                        options: AppLanguage.allCases.map {
+                            NeatSegmentedOption(value: $0, title: $0.displayName)
+                        },
+                        selection: $state.appLanguage,
+                        compact: true
+                    )
                 }
                 .padding(14)
 

@@ -67,7 +67,7 @@ struct SpaceExplorerView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("空间分析")
                         .font(.title2.bold())
-                    Text("逐层分析文件夹占用体积，点击任意文件夹即可下钻定位空间大户。")
+                    Text("按文件夹统计磁盘占用，点击任意目录可逐层查看。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

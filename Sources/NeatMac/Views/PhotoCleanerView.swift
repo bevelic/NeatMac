@@ -187,7 +187,7 @@ struct PhotoCleanerView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else {
-                    Text("Apple Vision 本地极速分组 + 自定义视觉大模型挑出最佳。")
+                    Text("本地分组相似照片，可选用视觉模型挑出最佳一张。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -202,9 +202,9 @@ struct PhotoCleanerView: View {
                     title: L10n.t("识图模型（\(activeName)）", "Vision Model (\(activeName))"),
                     icon: "sparkles.rectangle.stack",
                     iconTint: accent,
-                    maxTitleWidth: 170,
+                    maxTitleWidth: 280,
                     showProBadge: true,
-                    helpText: L10n.t("Pro 特性（试运行免费）· 快速切换已配置的视觉大模型，或打开模型配置页面", "Pro Feature (Free in Preview) · Switch configured vision models or open settings")
+                    helpText: L10n.t("Pro 特性（试运行免费）· 切换已配置的视觉模型或打开模型设置", "Pro Feature (Free in Preview) · Switch configured vision models or open settings")
                 ) {
                     if state.photoAIProfiles.isEmpty {
                         Text(L10n.t("尚未配置识图模型", "No vision models configured"))
@@ -274,15 +274,14 @@ struct PhotoCleanerView: View {
     private var controlsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .center, spacing: 8) {
-                // Source Switcher
-                Picker("照片来源", selection: $state.photoSourceType) {
-                    ForEach(PhotoSourceType.allCases) { source in
-                        Label(source.shortTitle, systemImage: source.systemImage).tag(source)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
+                // Source Switcher (Liquid Glass Segmented Control)
+                NeatSegmentedControl(
+                    options: PhotoSourceType.allCases.map {
+                        NeatSegmentedOption(value: $0, title: $0.shortTitle, icon: $0.systemImage)
+                    },
+                    selection: $state.photoSourceType,
+                    compact: true
+                )
                 .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
 
                 if state.photoSourceType == .localFolder {
@@ -426,18 +425,21 @@ struct PhotoCleanerView: View {
                     }
                 }
 
-                Button {
-                    withAnimation(NeatTheme.snappySpring) {
-                        state.activePhotoTab = (state.activePhotoTab == .ignored) ? .similar : .ignored
+                // Only show toolbar Ignored entry before scanning (after scanning, the Ignored tab in the category bar is the single entry)
+                if !state.hasScannedPhotos {
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.activePhotoTab = (state.activePhotoTab == .ignored) ? .similar : .ignored
+                        }
+                    } label: {
+                        let count = state.ignoredPhotoGroups.count + state.ignoredPhotoItems.count
+                        Label(count > 0 ? "已忽略 (\(count))" : "已忽略", systemImage: "eye.slash")
+                            .lineLimit(1)
                     }
-                } label: {
-                    let count = state.ignoredPhotoGroups.count + state.ignoredPhotoItems.count
-                    Label(count > 0 ? "已忽略 (\(count))" : "已忽略", systemImage: "eye.slash")
-                        .lineLimit(1)
+                    .buttonStyle(NeatSecondaryButtonStyle(compact: true))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help("查看已忽略的照片缩略图或恢复扫描")
                 }
-                .buttonStyle(NeatSecondaryButtonStyle(compact: true))
-                .fixedSize(horizontal: true, vertical: false)
-                .help("切换到「已忽略」子页面查看缩略图或恢复扫描")
 
                 Button {
                     state.clearPhotoAICache()
@@ -597,8 +599,8 @@ struct PhotoCleanerView: View {
         } else if !state.hasScannedPhotos {
             NeatEmptyStateView(
                 icon: "photo.stack.fill",
-                title: "智能识别相似照片，大模型帮你挑出最佳表情",
-                subtitle: "支持 Apple 系统照片图库（含 iCloud 照片，按需加载预览图，不下载原图）与本地文件夹。先由本机 Apple Vision 极速分组，再由你配置的视觉大模型对比挑选。",
+                title: "扫描相似照片，挑出最好的一张",
+                subtitle: "支持 Apple 照片（含 iCloud，仅按需加载预览图）与本地文件夹。先由本机分组，再结合视觉模型挑选最佳照片。",
                 accent: accent,
                 actionTitle: state.photoSourceType == .photoLibrary ? "扫描系统照片图库" : "扫描「\(folderTitle)」"
             ) {
@@ -908,7 +910,7 @@ struct PhotoCleanerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(NeatTheme.brandCoral.opacity(0.09), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else {
-                    Text("提示：单击照片可选中 2~4 张后点击「并排对比」（支持双图与四图田字格）；双击或点击放大镜可全屏预览（支持 ←/→ 方向键切图）。")
+                    Text("单击选中 2~4 张可并排或田字格对比，双击可全屏预览（←/→ 切图）。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -2077,7 +2079,7 @@ private struct PhotoMultiCompareSheet: View {
                 )
                 .font(.headline)
 
-                Text(L10n.t("支持全局同步缩放，也可在每张图上独立放大/双击 2.5× 拖动查看细节", "Synced zoom + per-photo zoom & double-click 2.5×"))
+                Text(L10n.t("支持同步缩放，也可单图放大或双击 2.5× 查看细节", "Synced zoom, per-photo zoom, or double-click 2.5×"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

@@ -90,7 +90,7 @@ struct OverviewView: View {
                         quickActionCard(
                             section: .largeFiles,
                             title: "大文件清理",
-                            subtitle: "Spotlight 极速检索超大视频、镜像与压缩包",
+                            subtitle: "通过 Spotlight 查找大体积视频、镜像与压缩包",
                             metric: state.hasScannedLargeFiles ? ByteFormat.string(from: state.totalLargeFileSize) : nil
                         )
                         quickActionCard(

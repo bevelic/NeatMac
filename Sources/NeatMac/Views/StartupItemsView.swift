@@ -3,11 +3,17 @@ import SwiftUI
 
 struct StartupItemsView: View {
     @Bindable var state: AppState
+    @Environment(\.neatAppearance) private var appearance
     @State private var scopeFilter: StartupItemScope? = nil
     @State private var searchQuery = ""
 
     private let accent = NeatTheme.accent(for: .startupItems)
     private let gradient = NeatTheme.gradient(for: .startupItems)
+
+    private var scopeOptions: [NeatSegmentedOption<StartupItemScope?>] {
+        [NeatSegmentedOption(value: nil, title: L10n.t("全部来源", "All Scopes"))]
+            + StartupItemScope.allCases.map { NeatSegmentedOption(value: Optional($0), title: $0.shortTitle) }
+    }
 
     private var filteredItems: [StartupItem] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -37,7 +43,7 @@ struct StartupItemsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.t("启动项与后台驻留管理", "Startup Items & Background Agents"))
                         .font(.title2.bold())
-                    Text(L10n.t("管理用户级 LaunchAgents 与查看全局后台守护进程，快速禁用拖慢开机的第三方驻留项或清理失效孤儿项。", "Manage user LaunchAgents and inspect global background daemons. Disable unwanted agents or remove orphaned plists."))
+                    Text(L10n.t("管理用户级启动项与后台驻留进程，按需禁用开机自启或清理失效配置。", "Manage user LaunchAgents and inspect background daemons, disable unwanted agents or remove orphaned plists."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -73,15 +79,11 @@ struct StartupItemsView: View {
 
             // Filter bar
             HStack(spacing: 10) {
-                Picker("范围", selection: $scopeFilter) {
-                    Text(L10n.t("全部来源", "All Scopes")).tag(StartupItemScope?.none)
-                    ForEach(StartupItemScope.allCases) { scope in
-                        Text(scope.shortTitle).tag(Optional(scope))
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 340)
+                NeatSegmentedControl(
+                    options: scopeOptions,
+                    selection: $scopeFilter,
+                    compact: false
+                )
 
                 Spacer()
 
@@ -94,9 +96,12 @@ struct StartupItemsView: View {
                         .font(.subheadline)
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(width: 220)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(width: 220, height: 32)
+                .background(appearance.theme.inputFillColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1)
+                )
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 12)

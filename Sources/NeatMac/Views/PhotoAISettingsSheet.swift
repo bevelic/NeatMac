@@ -363,19 +363,17 @@ struct PhotoAISettingsSheet: View {
 
                                 fieldRow("送审图片分辨率") {
                                     VStack(alignment: .leading, spacing: 5) {
-                                        Picker(
-                                            "送审图片分辨率",
+                                        NeatSegmentedControl(
+                                            options: PhotoAnalysisResolutionPreset.allCases.map {
+                                                NeatSegmentedOption(value: $0, title: $0.shortTitle)
+                                            },
                                             selection: Binding(
                                                 get: { state.photoScanOptions.analysisResolutionPreset },
                                                 set: { state.setPhotoAnalysisResolutionPreset($0) }
-                                            )
-                                        ) {
-                                            ForEach(PhotoAnalysisResolutionPreset.allCases) { preset in
-                                                Text(preset.shortTitle).tag(preset)
-                                            }
-                                        }
-                                        .pickerStyle(.segmented)
-                                        .labelsHidden()
+                                            ),
+                                            compact: true,
+                                            expandEqualWidth: true
+                                        )
 
                                         Text(state.photoScanOptions.analysisResolutionPreset.detail)
                                             .font(.caption2)

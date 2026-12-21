@@ -633,7 +633,6 @@ struct NeatDropdownButton<MenuContent: View>: View {
                 .foregroundStyle(isEnabled ? .primary : .tertiary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: maxTitleWidth, alignment: .leading)
             if showProBadge {
                 NeatProBadge()
             }
@@ -669,12 +668,86 @@ struct NeatDropdownButton<MenuContent: View>: View {
             .menuIndicator(.hidden)
         }
         .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .frame(maxWidth: (!expandToFill && maxTitleWidth != nil) ? (maxTitleWidth! + 96) : nil)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 isHovered = hovering
             }
         }
         .help(helpText ?? "")
+    }
+}
+
+/// Native macOS Liquid Glass segmented control with smooth matchedGeometryEffect pill,
+/// unified 32pt (standard) / 28pt (compact) height, replacing legacy rectangular segmented Pickers.
+struct NeatSegmentedOption<Value: Hashable>: Identifiable {
+    let value: Value
+    let title: String
+    var icon: String? = nil
+
+    var id: Value { value }
+}
+
+struct NeatSegmentedControl<Value: Hashable>: View {
+    let options: [NeatSegmentedOption<Value>]
+    @Binding var selection: Value
+    var compact: Bool = false
+    var expandEqualWidth: Bool = false
+
+    @Namespace private var pillNS
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let totalHeight: CGFloat = compact ? 28 : 32
+        let inset: CGFloat = 3
+        let pillHeight: CGFloat = totalHeight - inset * 2
+
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = selection == option.value
+                Button {
+                    withAnimation(NeatTheme.snappySpring) {
+                        selection = option.value
+                    }
+                } label: {
+                    HStack(spacing: 4.5) {
+                        if let icon = option.icon {
+                            Image(systemName: icon)
+                                .font(.system(size: compact ? 10.5 : 11.5, weight: .semibold))
+                        }
+                        Text(option.title)
+                            .font(compact ? .caption.weight(isSelected ? .semibold : .medium) : .subheadline.weight(isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, compact ? 10 : 12)
+                    .frame(height: pillHeight)
+                    .frame(maxWidth: expandEqualWidth ? .infinity : nil)
+                    .foregroundStyle(isSelected ? (isEnabled ? .primary : .secondary) : .secondary)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.96))
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.85),
+                                            lineWidth: 0.75
+                                        )
+                                )
+                                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.08), radius: 4, y: 1)
+                                .matchedGeometryEffect(id: "neatSegPill", in: pillNS)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(inset)
+        .frame(height: totalHeight)
+        .neatLiquidGlass(in: Capsule(), tint: Color.primary.opacity(0.03), interactive: true)
+        .opacity(isEnabled ? 1.0 : 0.55)
     }
 }
 
