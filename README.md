@@ -67,6 +67,13 @@ git push origin v1.0.0
 
 > 首次打开 GitHub Releases 下载的未公证安装包时，如 macOS 提示无法验证开发者，可运行 `xattr -cr /Applications/NeatMac.app` 或在「系统设置 → 隐私与安全性」中允许打开。
 
+## 项目归属与开发者
+
+- **托管组织**：[bevelic](https://github.com/bevelic)（仓库地址：https://github.com/bevelic/NeatMac）
+- **开发者 / 维护者**：[@lvshp](https://github.com/lvshp)
+
+> 注：本项目现托管于 [bevelic](https://github.com/bevelic) 组织下，开发者 [@lvshp](https://github.com/lvshp) 与该组织并非同一账号主体。
+
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。

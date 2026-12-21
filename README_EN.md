@@ -63,6 +63,13 @@ git push origin v1.3.0
 
 > If macOS shows an unverified developer warning on first launch for an unnotarized build, run `xattr -cr /Applications/NeatMac.app` or allow it in **System Settings → Privacy & Security**.
 
+## Organization & Developer
+
+- **Organization**: [bevelic](https://github.com/bevelic) (Repository: https://github.com/bevelic/NeatMac)
+- **Developer / Maintainer**: [@lvshp](https://github.com/lvshp)
+
+> Note: This project is hosted under the [bevelic](https://github.com/bevelic) organization. The developer ([@lvshp](https://github.com/lvshp)) and the organization are separate entities.
+
 ## License
 
 Licensed under the [MIT License](LICENSE).
