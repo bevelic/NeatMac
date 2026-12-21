@@ -13,6 +13,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             sidebarView
                 .frame(width: 224)
+                .layoutPriority(1)
 
             Rectangle()
                 .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
@@ -50,18 +51,21 @@ struct ContentView: View {
                     detailContent
                         .id(state.selectedSection)
                         .transition(.opacity.combined(with: .scale(scale: 0.992)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 .animation(NeatTheme.snappySpring, value: state.lastSummary != nil)
                 .animation(NeatTheme.snappySpring, value: state.statusMessage)
                 .animation(.easeOut(duration: 0.18), value: state.selectedSection)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
         }
         .overlay {
             if let progress = state.deletionProgress {
                 DeletionProgressOverlay(progress: progress)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            } else if isWindowDropTargeted && state.selectedSection != .dragDrop {
+            } else if isWindowDropTargeted {
                 windowDropOverlay
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
@@ -279,8 +283,8 @@ struct ContentView: View {
             return nil
         case .uninstaller:
             return state.installedApps.isEmpty ? nil : "\(state.installedApps.count)"
-        case .dragDrop:
-            return state.droppedAppReport != nil ? "1" : nil
+        case .packageUpdates:
+            return state.totalOutdatedPackageCount > 0 ? "\(state.totalOutdatedPackageCount)" : nil
         case .leftovers:
             guard state.hasScannedLeftovers, state.totalLeftoverSize > 0 else { return nil }
             return ByteFormat.string(from: state.totalLeftoverSize)
@@ -387,8 +391,8 @@ struct ContentView: View {
             OverviewView(state: state)
         case .uninstaller:
             AppUninstallerView(state: state)
-        case .dragDrop:
-            DragDropUninstallView(state: state)
+        case .packageUpdates:
+            PackageUpdatesView(state: state)
         case .leftovers:
             LeftoverCleanerView(state: state)
         case .systemJunk:

@@ -36,7 +36,7 @@ enum NeatTheme {
         switch section {
         case .overview: return brandBlue
         case .uninstaller: return brandIndigo
-        case .dragDrop: return brandCyan
+        case .packageUpdates: return brandCyan
         case .leftovers: return brandViolet
         case .systemJunk: return brandEmerald
         case .developerCleaner: return Color(red: 0.38, green: 0.34, blue: 0.94)
@@ -56,8 +56,8 @@ enum NeatTheme {
             return LinearGradient(colors: [brandBlue, brandCyan], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .uninstaller:
             return LinearGradient(colors: [brandIndigo, Color(red: 0.22, green: 0.52, blue: 0.98)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        case .dragDrop:
-            return LinearGradient(colors: [brandCyan, Color(red: 0.10, green: 0.54, blue: 0.96)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .packageUpdates:
+            return LinearGradient(colors: [brandBlue, brandIndigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .leftovers:
             return LinearGradient(colors: [brandViolet, brandIndigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .systemJunk:

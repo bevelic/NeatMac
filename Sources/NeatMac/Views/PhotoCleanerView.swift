@@ -7,6 +7,7 @@ struct PhotoCleanerView: View {
     @State private var inspectingPhoto: PhotoItem?
     @State private var sideBySideGroup: SimilarPhotoGroup?
     @State private var filterUnanalyzedOnly = false
+    @State private var showIgnoredPhotosSheet = false
     @State private var errorBannerRemainingSeconds = 5
 
     private let accent = NeatTheme.accent(for: .photoCleaner)
@@ -48,6 +49,9 @@ struct PhotoCleanerView: View {
         }
         .sheet(isPresented: $state.showPhotoAISettingsSheet) {
             PhotoAISettingsSheet(state: state)
+        }
+        .sheet(isPresented: $showIgnoredPhotosSheet) {
+            IgnoredPhotosManagerSheet(state: state)
         }
         .sheet(item: $inspectingPhoto) { photo in
             PhotoLightboxSheet(
@@ -125,189 +129,212 @@ struct PhotoCleanerView: View {
     // MARK: - Header
 
     private var headerBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(gradient)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 40, height: 40)
                     .shadow(color: accent.opacity(0.32), radius: 8, y: 3)
                 Image(systemName: "photo.stack.fill")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
             }
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("AI 智能照片清理")
-                    .font(.title2.bold())
-                Text("先用 Apple Vision 本地极速分组相似照片，再由自定义视觉大模型深度对比表情、闭眼与清晰度挑出最佳。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            if state.hasScannedPhotos {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(ByteFormat.string(from: state.totalPhotoReclaimableSize))
-                        .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(gradient)
-                        .contentTransition(.numericText())
+                    .font(.title3.bold())
+                    .lineLimit(1)
+                if state.hasScannedPhotos {
                     let tokenSuffix = state.totalSessionAITokensUsed > 0
                         ? " · \(state.totalSessionAITokensUsed) tok"
                         : ""
-                    Text("共 \(state.totalScannedPhotoCount) 项 · \(state.similarPhotoGroups.count) 组相似 · AI 已析 \(state.analyzedPhotoGroupCount) 组\(tokenSuffix)")
+                    Text("可省 \(ByteFormat.string(from: state.totalPhotoReclaimableSize)) · 共 \(state.totalScannedPhotoCount) 项 · \(state.similarPhotoGroups.count) 组相似 · AI 已析 \(state.analyzedPhotoGroupCount) 组\(tokenSuffix)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    Text("Apple Vision 本地极速分组 + 自定义视觉大模型挑出最佳。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
-                .padding(.trailing, 4)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            Button {
-                state.showPhotoAISettingsSheet = true
-            } label: {
-                Label(state.activePhotoAIProfile?.name ?? L10n.t("大模型设置", "AI Models"), systemImage: "slider.horizontal.3")
-                    .lineLimit(1)
-            }
-            .buttonStyle(NeatSecondaryButtonStyle())
-            .help(L10n.t("配置 OpenAI / Gemini / Claude / 通义千问 / Ollama 等视觉大模型", "Configure OpenAI / Gemini / Claude / Qwen / Ollama vision models"))
-
-            if !state.similarPhotoGroups.isEmpty {
+            HStack(spacing: 8) {
                 Button {
-                    state.prepareAIBatchAnalysis(forceReanalyze: false)
+                    state.showPhotoAISettingsSheet = true
                 } label: {
-                    Label(
-                        state.isAnalyzingPhotosWithAI ? L10n.t("AI 分析中…", "Analyzing…") : L10n.t("AI 一键挑最佳", "AI Pick Best"),
-                        systemImage: "sparkles"
-                    )
+                    Label(state.activePhotoAIProfile?.name ?? L10n.t("大模型设置", "AI Models"), systemImage: "slider.horizontal.3")
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 145)
                 }
-                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
-                .disabled(state.isAnalyzingPhotosWithAI || state.isScanningPhotos)
-            }
+                .buttonStyle(NeatSecondaryButtonStyle())
+                .fixedSize(horizontal: true, vertical: false)
+                .help(L10n.t("配置 OpenAI / Gemini / Claude / 通义千问 / Ollama 等视觉大模型", "Configure OpenAI / Gemini / Claude / Qwen / Ollama vision models"))
 
-            Button {
-                Task { await state.scanSimilarPhotos() }
-            } label: {
-                Label(state.hasScannedPhotos ? "重新扫描" : "开始扫描", systemImage: "magnifyingglass")
+                if !state.similarPhotoGroups.isEmpty {
+                    Button {
+                        state.prepareAIBatchAnalysis(forceReanalyze: false)
+                    } label: {
+                        Label(
+                            state.isAnalyzingPhotosWithAI ? L10n.t("AI 分析中…", "Analyzing…") : L10n.t("AI 挑最佳", "AI Pick"),
+                            systemImage: "sparkles"
+                        )
+                        .lineLimit(1)
+                    }
+                    .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.brandGradient))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(state.isAnalyzingPhotosWithAI || state.isScanningPhotos)
+                }
+
+                Button {
+                    Task { await state.scanSimilarPhotos() }
+                } label: {
+                    Label(state.hasScannedPhotos ? "重新扫描" : "开始扫描", systemImage: "magnifyingglass")
+                        .lineLimit(1)
+                }
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: gradient))
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
             }
-            .buttonStyle(NeatPrimaryButtonStyle(gradient: gradient))
-            .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
     }
 
     // MARK: - Controls Bar
 
     private var controlsBar: some View {
-        HStack(spacing: 10) {
-            // Source Switcher
-            Picker("照片来源", selection: $state.photoSourceType) {
-                ForEach(PhotoSourceType.allCases) { source in
-                    Label(source.shortTitle, systemImage: source.systemImage).tag(source)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 240)
-            .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
-
-            if state.photoSourceType == .localFolder {
-                Button {
-                    chooseFolder()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(accent)
-                        Text(folderTitle)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                // Source Switcher
+                Picker("照片来源", selection: $state.photoSourceType) {
+                    ForEach(PhotoSourceType.allCases) { source in
+                        Label(source.shortTitle, systemImage: source.systemImage).tag(source)
                     }
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
-                .disabled(state.isScanningPhotos)
-            } else {
-                Picker("相册", selection: $state.photoScanOptions.albumIdentifier) {
-                    Text(L10n.t("全部照片", "All Photos")).tag(String?.none)
-                    ForEach(state.photoAlbums) { album in
-                        Text("\(album.title) (\(album.assetCount))").tag(Optional(album.id))
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 220)
+                .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
+
+                if state.photoSourceType == .localFolder {
+                    Button {
+                        chooseFolder()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "folder.fill")
+                                .foregroundStyle(accent)
+                            Text(folderTitle)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(state.isScanningPhotos)
+                } else {
+                    Picker("相册", selection: $state.photoScanOptions.albumIdentifier) {
+                        Text(L10n.t("全部照片", "All Photos")).tag(String?.none)
+                        ForEach(state.photoAlbums) { album in
+                            Text("\(album.title) (\(album.assetCount))").tag(Optional(album.id))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 126)
+                    .disabled(state.isScanningPhotos)
+                }
+
+                Picker("日期范围", selection: $state.photoScanOptions.dateRange) {
+                    ForEach(PhotoDateRangeFilter.allCases) { range in
+                        Text(range.title).tag(range)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 136)
+                .frame(width: 96)
                 .disabled(state.isScanningPhotos)
-            }
 
-            Picker("日期范围", selection: $state.photoScanOptions.dateRange) {
-                ForEach(PhotoDateRangeFilter.allCases) { range in
-                    Text(range.title).tag(range)
+                Picker("相似度", selection: $state.photoScanOptions.similarityPreset) {
+                    ForEach(PhotoSimilarityPreset.allCases) { preset in
+                        Text("\(L10n.t("相似度：", "Sim: "))\(preset.shortTitle)").tag(preset)
+                    }
                 }
-            }
-            .labelsHidden()
-            .frame(width: 102)
-            .disabled(state.isScanningPhotos)
+                .labelsHidden()
+                .frame(width: 108)
+                .disabled(state.isScanningPhotos)
 
-            Picker("相似度", selection: $state.photoScanOptions.similarityPreset) {
-                ForEach(PhotoSimilarityPreset.allCases) { preset in
-                    Text("\(L10n.t("相似度：", "Sim: "))\(preset.shortTitle)").tag(preset)
+                Picker("时间窗口", selection: $state.photoScanOptions.timeWindow) {
+                    ForEach(PhotoTimeWindowOption.allCases) { window in
+                        Text(window.title).tag(window)
+                    }
                 }
-            }
-            .labelsHidden()
-            .frame(width: 112)
-            .disabled(state.isScanningPhotos)
+                .labelsHidden()
+                .frame(width: 92)
+                .disabled(state.isScanningPhotos)
 
-            Picker("时间窗口", selection: $state.photoScanOptions.timeWindow) {
-                ForEach(PhotoTimeWindowOption.allCases) { window in
-                    Text(window.title).tag(window)
+                if !state.similarPhotoGroups.isEmpty {
+                    Toggle(L10n.t("仅未析", "Unanalyzed"), isOn: $filterUnanalyzedOnly)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Menu {
+                        Button(L10n.t("按 AI 推荐勾选其余待删照片", "Select non-best by AI")) {
+                            state.applyPhotoRecommendations(aiOnly: true)
+                        }
+                        Button(L10n.t("按 AI + 本地清晰度勾选全部相似组", "Select non-best (AI + sharpness)")) {
+                            state.applyPhotoRecommendations(aiOnly: false)
+                        }
+                        Divider()
+                        Button(L10n.t("强制用当前模型重新分析全部组", "Force re-analyze all groups")) {
+                            state.prepareAIBatchAnalysis(forceReanalyze: true)
+                        }
+                        Divider()
+                        Button(L10n.t("清空全部勾选", "Clear selection")) {
+                            state.selectedPhotoIDsForDeletion.removeAll()
+                        }
+                    } label: {
+                        Label(L10n.t("智能勾选", "Smart Select"), systemImage: "wand.and.stars")
+                            .lineLimit(1)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-            }
-            .labelsHidden()
-            .frame(width: 96)
-            .disabled(state.isScanningPhotos)
 
-            Spacer()
-
-            if !state.similarPhotoGroups.isEmpty {
-                Toggle(L10n.t("仅未析", "Unanalyzed"), isOn: $filterUnanalyzedOnly)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-
-                Menu {
-                    Button(L10n.t("按 AI 推荐勾选其余待删照片", "Select non-best by AI")) {
-                        state.applyPhotoRecommendations(aiOnly: true)
-                    }
-                    Button(L10n.t("按 AI + 本地清晰度勾选全部相似组", "Select non-best (AI + sharpness)")) {
-                        state.applyPhotoRecommendations(aiOnly: false)
-                    }
-                    Divider()
-                    Button(L10n.t("强制用当前模型重新分析全部组", "Force re-analyze all groups")) {
-                        state.prepareAIBatchAnalysis(forceReanalyze: true)
-                    }
-                    Divider()
-                    Button(L10n.t("清空全部勾选", "Clear selection")) {
-                        state.selectedPhotoIDsForDeletion.removeAll()
-                    }
+                Button {
+                    showIgnoredPhotosSheet = true
                 } label: {
-                    Label(L10n.t("智能勾选", "Smart Select"), systemImage: "wand.and.stars")
+                    let count = state.ignoredPhotoGroups.count + state.ignoredPhotoItems.count
+                    Label(count > 0 ? "已忽略 (\(count))" : "已忽略", systemImage: "eye.slash")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-            }
+                .buttonStyle(NeatSecondaryButtonStyle())
+                .fixedSize(horizontal: true, vertical: false)
+                .help("查看或恢复已标记为「不再提示」的照片组")
 
-            Button {
-                state.clearPhotoAICache()
-            } label: {
-                Label("清缓存", systemImage: "trash")
-                    .font(.caption.weight(.medium))
+                Button {
+                    state.clearPhotoAICache()
+                } label: {
+                    Label("清缓存", systemImage: "trash")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                }
+                .buttonStyle(NeatSecondaryButtonStyle())
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(state.isAnalyzingPhotosWithAI)
+                .help("清空本地 AI 选片分析缓存，下次分析将重新请求大模型")
             }
-            .buttonStyle(NeatSecondaryButtonStyle())
-            .disabled(state.isAnalyzingPhotosWithAI)
-            .help("清空本地 AI 选片分析缓存，下次分析将重新请求大模型")
+            .padding(.horizontal, 18)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
+        .padding(.bottom, 10)
     }
 
     // MARK: - Banners
@@ -486,9 +513,11 @@ struct PhotoCleanerView: View {
                             .keyboardShortcut(.rightArrow, modifiers: [])
                             .help(L10n.t("下一组 (→)", "Next Group (→)"))
 
-                            Text(L10n.t("快捷键：←/→ 切组 · C 并排对比 · K 留最佳", "Keys: ←/→ Switch · C Compare · K Keep Best"))
+                            Text(L10n.t("←/→ 切组 · C 对比 · K 留最佳", "←/→ · C Compare · K Best"))
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                         }
                     } else if state.activePhotoTab != .similar {
                         let items = flatItems(for: state.activePhotoTab)
@@ -534,7 +563,7 @@ struct PhotoCleanerView: View {
                                 }
                                 .padding(.vertical, 4)
                             }
-                            .frame(width: 280)
+                            .frame(width: 230)
 
                             // Right: Group Comparison Workspace
                             if let activeGroup = state.selectedPhotoGroup {
@@ -563,25 +592,31 @@ struct PhotoCleanerView: View {
         VStack(alignment: .leading, spacing: 12) {
             // Group header + AI summary
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    Text("\(group.photos.count) 张相似照片")
+                HStack(spacing: 8) {
+                    Text("\(group.photos.count) 张相似")
                         .font(.headline)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text("·")
                         .foregroundStyle(.quaternary)
                     Text(Self.dateFormatter.string(from: group.captureDate))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     NeatBadgePill(text: "可省 \(ByteFormat.string(from: group.reclaimableBytes))", color: accent)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     if group.photos.count >= 2 {
                         Button {
                             sideBySideGroup = group
                         } label: {
-                            Label(L10n.t("双图并排对比", "Side-by-Side"), systemImage: "rectangle.split.2x1.fill")
+                            Label(L10n.t("并排对比", "Compare"), systemImage: "rectangle.split.2x1.fill")
+                                .lineLimit(1)
                         }
                         .buttonStyle(NeatSecondaryButtonStyle())
+                        .fixedSize(horizontal: true, vertical: false)
                         .keyboardShortcut("c", modifiers: [])
                         .help(L10n.t("左右双图同步缩放对比表情细节 (快捷键 C)", "Compare two photos side-by-side with synced zoom (C)"))
                     }
@@ -591,11 +626,25 @@ struct PhotoCleanerView: View {
                             state.keepOnlyPhoto(recID, in: group)
                         } label: {
                             Label(L10n.t("仅留最佳", "Keep Best"), systemImage: "checkmark.circle")
+                                .lineLimit(1)
                         }
                         .buttonStyle(NeatSecondaryButtonStyle())
+                        .fixedSize(horizontal: true, vertical: false)
                         .keyboardShortcut("k", modifiers: [])
                         .help(L10n.t("保留本组推荐最佳，勾选其余待删 (快捷键 K)", "Keep recommended best and select others (K)"))
                     }
+
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.ignorePhotoGroupPermanently(group)
+                        }
+                    } label: {
+                        Label(L10n.t("全留·不再提示", "Keep All"), systemImage: "checkmark.shield")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help(L10n.t("人工确认这组照片都保留（如证件正反面），以后重新扫描不再提示", "Confirm keeping all photos in this group — won't reappear on future scans"))
 
                     Button {
                         Task { await state.analyzeSinglePhotoGroup(group, forceReanalyze: true) }
@@ -606,10 +655,12 @@ struct PhotoCleanerView: View {
                             } else {
                                 Image(systemName: "sparkles")
                             }
-                            Text(group.aiResult == nil ? L10n.t("AI 分析此组", "Analyze Group") : L10n.t("重新分析", "Re-analyze"))
+                            Text(group.aiResult == nil ? L10n.t("AI 分析", "Analyze") : L10n.t("重析", "Re-run"))
+                                .lineLimit(1)
                         }
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(state.analyzingSinglePhotoGroupID != nil || state.isAnalyzingPhotosWithAI)
                 }
 
@@ -718,7 +769,7 @@ struct PhotoCleanerView: View {
                 .padding(2)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Bottom Dock
@@ -732,12 +783,14 @@ struct PhotoCleanerView: View {
                     Text("将移入系统照片「最近删除」（30 天内可恢复并同步 iCloud）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             } else {
-                DeletionModeBar(mode: $state.deletionMode)
+                DeletionModeBar(mode: $state.deletionMode, compact: true)
+                Spacer(minLength: 6)
             }
-
-            Spacer()
 
             HStack(spacing: 5) {
                 Text("已勾选清理 \(state.selectedPhotoIDsForDeletion.count) 张")
@@ -1455,5 +1508,115 @@ private struct PhotoSideBySideSheet: View {
             .clipped()
             .contentShape(Rectangle())
         }
+    }
+}
+
+private struct IgnoredPhotosManagerSheet: View {
+    @Bindable var state: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已人工确认保留的照片")
+                        .font(.title3.bold())
+                    Text("这些照片组或单张照片已标记为「不再提示」，重新扫描时将自动跳过。点击移除即可恢复扫描。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .primary) {
+                    dismiss()
+                }
+            }
+
+            Divider().opacity(0.5)
+
+            if state.ignoredPhotoGroups.isEmpty && state.ignoredPhotoItems.isEmpty {
+                NeatEmptyStateView(
+                    icon: "checkmark.shield",
+                    title: "暂无已忽略照片",
+                    subtitle: "在相似照片组点击「全留·不再提示」后，该组会记录在这里，下次扫描不再打扰。",
+                    accent: NeatTheme.accent(for: .photoCleaner)
+                )
+                .frame(height: 240)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(state.ignoredPhotoGroups) { group in
+                            HStack(spacing: 10) {
+                                Image(systemName: "photo.stack.fill")
+                                    .foregroundStyle(NeatTheme.accent(for: .photoCleaner))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(group.displayTitle)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    Text("\(group.photoIDs.count) 张相似组 · 确认于 \(Self.dateFormatter.string(from: group.createdAt))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("恢复扫描") {
+                                    withAnimation(NeatTheme.snappySpring) {
+                                        state.restoreIgnoredPhotoGroup(id: group.id)
+                                    }
+                                }
+                                .buttonStyle(NeatSecondaryButtonStyle())
+                            }
+                            .padding(10)
+                            .neatCard(cornerRadius: 10)
+                        }
+
+                        ForEach(state.ignoredPhotoItems) { item in
+                            HStack(spacing: 10) {
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.displayName)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    Text("单张忽略 · 确认于 \(Self.dateFormatter.string(from: item.createdAt))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("恢复扫描") {
+                                    withAnimation(NeatTheme.snappySpring) {
+                                        state.restoreIgnoredPhotoItem(id: item.id)
+                                    }
+                                }
+                                .buttonStyle(NeatSecondaryButtonStyle())
+                            }
+                            .padding(10)
+                            .neatCard(cornerRadius: 10)
+                        }
+                    }
+                }
+                .frame(height: 280)
+            }
+
+            HStack {
+                if !state.ignoredPhotoGroups.isEmpty || !state.ignoredPhotoItems.isEmpty {
+                    Button("清空全部忽略记录") {
+                        state.clearAllIgnoredPhotos()
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                }
+                Spacer()
+                Button("完成") {
+                    dismiss()
+                }
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .photoCleaner)))
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
     }
 }

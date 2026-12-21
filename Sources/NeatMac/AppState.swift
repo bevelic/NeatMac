@@ -6,7 +6,7 @@ import Observation
 public enum SidebarSection: String, CaseIterable, Identifiable {
     case overview = "概览"
     case uninstaller = "应用卸载"
-    case dragDrop = "拖拽卸载"
+    case packageUpdates = "应用更新"
     case leftovers = "残留清理"
     case systemJunk = "系统垃圾"
     case developerCleaner = "开发清理"
@@ -24,7 +24,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return L10n.t("概览", "Overview")
         case .uninstaller: return L10n.t("应用卸载", "Uninstaller")
-        case .dragDrop: return L10n.t("拖拽卸载", "Drop to Uninstall")
+        case .packageUpdates: return L10n.t("应用更新", "App Updates")
         case .leftovers: return L10n.t("残留清理", "Leftovers")
         case .systemJunk: return L10n.t("系统垃圾", "System Junk")
         case .developerCleaner: return L10n.t("开发清理", "Dev Cleaner")
@@ -42,7 +42,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "gauge.with.dots.needle.33percent"
         case .uninstaller: return "square.stack.3d.up.slash"
-        case .dragDrop: return "arrow.down.app"
+        case .packageUpdates: return "arrow.triangle.2.circlepath.circle.fill"
         case .leftovers: return "doc.badge.ellipsis"
         case .systemJunk: return "sparkles"
         case .developerCleaner: return "hammer.fill"
@@ -76,7 +76,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         public var sections: [SidebarSection] {
             switch self {
             case .maintenance: return [.overview]
-            case .apps: return [.uninstaller, .dragDrop, .leftovers]
+            case .apps: return [.uninstaller, .packageUpdates, .leftovers]
             case .cleanup: return [.systemJunk, .developerCleaner, .largeFiles, .photoCleaner]
             case .tools: return [.spaceExplorer, .duplicates, .startupItems, .exclusions, .settings]
             }
@@ -139,6 +139,9 @@ public final class AppState {
     public let spaceExplorerScanner: SpaceExplorerScanner
     public let photoCleanerEngine: PhotoCleanerEngine
     public let photoAIProfileStore: PhotoAIProfileStore
+    public let photoIgnoredStore = PhotoIgnoredGroupsStore()
+    public let packageUpdateManager = PackageUpdateManager()
+    public let ignoredPackageUpdateStore = IgnoredPackageUpdateStore()
     public let metricsService = SystemMetricsService()
     public let deletionEngine: DeletionEngine
     public let runningAppController = RunningAppController()
@@ -249,6 +252,8 @@ public final class AppState {
     public var activePhotoAIProfileID: UUID?
     public var showPhotoAISettingsSheet = false
     public var similarPhotoGroups: [SimilarPhotoGroup] = []
+    public var ignoredPhotoGroups: [IgnoredPhotoGroupRecord] = []
+    public var ignoredPhotoItems: [IgnoredPhotoItemRecord] = []
     public var screenshotPhotos: [PhotoItem] = []
     public var blurryPhotos: [PhotoItem] = []
     public var largeVideoItems: [PhotoItem] = []
@@ -291,6 +296,23 @@ public final class AppState {
     // Exclusions state
     public var exclusionEntries: [ExclusionEntry] = []
 
+    // Package Updates state
+    public var installedEcosystems: [PackageEcosystem: String] = [:]
+    public var selectedPackageEcosystem: PackageEcosystem? = nil
+    public var packageScanResults: [PackageEcosystem: EcosystemScanResult] = [:]
+    public var isScanningPackageUpdates = false
+    public var hasScannedPackageUpdates = false
+    public var updatingPackageIDs: Set<String> = []
+    public var isUpgradingAllPackages = false
+    public var batchUpgradeCompleted = 0
+    public var batchUpgradeTotal = 0
+    public var batchUpgradeSucceeded = 0
+    public var batchUpgradeFailed = 0
+    public var batchUpgradeCurrentName = ""
+    private var batchUpgradeCancelBox: ScanCancelFlag?
+    public var packageUpgradeErrors: [String: String] = [:]
+    public var ignoredPackageUpdates: [IgnoredPackageUpdate] = []
+
     // Deletion & feedback state
     public var isDeleting = false
     public var deletionProgress: DeletionProgress?
@@ -319,6 +341,9 @@ public final class AppState {
         self.launchAtLoginStatus = permissionsService.launchAtLoginStatus()
         self.photoAIProfiles = photoAIProfileStore.allProfiles()
         self.activePhotoAIProfileID = photoAIProfileStore.activeProfile()?.id
+        self.ignoredPhotoGroups = photoIgnoredStore.allIgnoredGroups()
+        self.ignoredPhotoItems = photoIgnoredStore.allIgnoredItems()
+        self.ignoredPackageUpdates = ignoredPackageUpdateStore.allEntries()
         self.photoLibraryAuthStatus = photoCleanerEngine.sourceService.photoLibraryAuthorizationStatus()
 
         if UserDefaults.standard.object(forKey: Self.photoAnalysisResolutionKey) != nil {
@@ -729,11 +754,35 @@ public final class AppState {
     public func handleDroppedURLs(_ urls: [URL]) async {
         dropErrorMessage = nil
         guard let appURL = urls.first(where: { $0.pathExtension.lowercased() == "app" }) else {
-            dropErrorMessage = "请拖入有效的 .app 应用程序包。"
+            statusMessage = "请拖入有效的 .app 应用程序包。"
             return
         }
-        selectedSection = .dragDrop
-        await inspectDroppedApp(at: appURL)
+        selectedSection = .uninstaller
+        isScanningApp = true
+
+        let running = runningAppController.runningBundleIdentifiers()
+        let discovery = discoveryService
+        let scanner = associationScanner
+        let exclusions = exclusionStore
+
+        let result: AppScanReport? = await Task.detached(priority: .userInitiated) {
+            guard let app = discovery.inspectApp(at: appURL, runningBundleIDs: running, includeSize: true) else {
+                return nil
+            }
+            return scanner.scan(app: app, exclusions: exclusions)
+        }.value
+
+        if let report = result {
+            selectedAppID = report.app.id
+            selectedAppReport = report
+            selectedAppFileIDs = Set(report.items.filter(\.isSelectedByDefault).map(\.id))
+            if !installedApps.contains(where: { $0.id == report.app.id }) {
+                installedApps.insert(report.app, at: 0)
+            }
+        } else {
+            statusMessage = "无法解析该应用程序：\(appURL.lastPathComponent)"
+        }
+        isScanningApp = false
     }
 
     public func inspectDroppedApp(at url: URL) async {
@@ -1189,10 +1238,12 @@ public final class AppState {
             refreshPhotoLibraryAuthStatus()
             if !outcome.wasCancelled {
                 totalScannedPhotoCount = outcome.totalScannedPhotos
-                similarPhotoGroups = outcome.groups
-                screenshotPhotos = outcome.screenshots
-                blurryPhotos = outcome.blurryPhotos
-                largeVideoItems = outcome.largeVideos
+                similarPhotoGroups = outcome.groups.filter { group in
+                    !photoIgnoredStore.isGroupIgnored(photoIDs: group.photos.map(\.id))
+                }
+                screenshotPhotos = outcome.screenshots.filter { !photoIgnoredStore.isItemIgnored(id: $0.id) }
+                blurryPhotos = outcome.blurryPhotos.filter { !photoIgnoredStore.isItemIgnored(id: $0.id) }
+                largeVideoItems = outcome.largeVideos.filter { !photoIgnoredStore.isItemIgnored(id: $0.id) }
                 sortPhotoGroupsForReview()
                 selectedPhotoGroupID = similarPhotoGroups.first?.id
                 selectedPhotoIDsForDeletion = []
@@ -1218,6 +1269,54 @@ public final class AppState {
 
     public func cancelPhotoScan() {
         photoScanCancelBox?.cancel()
+    }
+
+    public func ignorePhotoGroupPermanently(_ group: SimilarPhotoGroup) {
+        let photoIDs = group.photos.map(\.id)
+        let title = group.photos.prefix(2).map(\.filename).joined(separator: " / ")
+        photoIgnoredStore.ignoreGroup(photoIDs: photoIDs, displayTitle: title.isEmpty ? "\(group.photos.count) 张相似照片" : title)
+        ignoredPhotoGroups = photoIgnoredStore.allIgnoredGroups()
+
+        for id in photoIDs {
+            selectedPhotoIDsForDeletion.remove(id)
+        }
+
+        if let idx = similarPhotoGroups.firstIndex(where: { $0.id == group.id }) {
+            similarPhotoGroups.remove(at: idx)
+            if idx < similarPhotoGroups.count {
+                selectedPhotoGroupID = similarPhotoGroups[idx].id
+            } else {
+                selectedPhotoGroupID = similarPhotoGroups.last?.id
+            }
+        }
+        statusMessage = L10n.t("已确认全部保留，后续重新扫描将不再提示此组照片", "Confirmed to keep all photos in this group — won't reappear on future scans")
+    }
+
+    public func ignorePhotoItemPermanently(_ item: PhotoItem) {
+        photoIgnoredStore.ignoreItem(id: item.id, displayName: item.filename)
+        ignoredPhotoItems = photoIgnoredStore.allIgnoredItems()
+        selectedPhotoIDsForDeletion.remove(item.id)
+        screenshotPhotos.removeAll { $0.id == item.id }
+        blurryPhotos.removeAll { $0.id == item.id }
+        largeVideoItems.removeAll { $0.id == item.id }
+        statusMessage = L10n.t("已永久忽略「\(item.filename)」，后续扫描不再提示", "Ignored \(item.filename) — won't reappear on future scans")
+    }
+
+    public func restoreIgnoredPhotoGroup(id: String) {
+        photoIgnoredStore.removeIgnoredGroup(id: id)
+        ignoredPhotoGroups = photoIgnoredStore.allIgnoredGroups()
+    }
+
+    public func restoreIgnoredPhotoItem(id: String) {
+        photoIgnoredStore.removeIgnoredItem(id: id)
+        ignoredPhotoItems = photoIgnoredStore.allIgnoredItems()
+    }
+
+    public func clearAllIgnoredPhotos() {
+        photoIgnoredStore.clearAll()
+        ignoredPhotoGroups = []
+        ignoredPhotoItems = []
+        statusMessage = L10n.t("已清空全部已忽略照片记录，重新扫描后将再次显示", "Cleared all ignored photo records")
     }
 
     public func prepareAIBatchAnalysis(forceReanalyze: Bool = false) {
@@ -1641,6 +1740,178 @@ public final class AppState {
         cleanupHistoryStore.clearAll()
         cleanupHistoryRecords = []
         statusMessage = L10n.t("已清空清理历史记录", "Cleanup history cleared")
+    }
+
+    public var visiblePackageUpdates: [PackageUpdateItem] {
+        let ecosystems: [PackageEcosystem] = if let selected = selectedPackageEcosystem {
+            [selected]
+        } else {
+            PackageEcosystem.allCases
+        }
+        return ecosystems
+            .compactMap { packageScanResults[$0]?.items }
+            .flatMap { $0 }
+            .filter { !ignoredPackageUpdateStore.isIgnored($0) }
+    }
+
+    public var totalOutdatedPackageCount: Int {
+        packageScanResults.values
+            .flatMap(\.items)
+            .filter { !ignoredPackageUpdateStore.isIgnored($0) }
+            .count
+    }
+
+    public func detectInstalledPackageEcosystems() async {
+        let manager = packageUpdateManager
+        let found = await Task.detached(priority: .utility) {
+            manager.detectInstalledEcosystems()
+        }.value
+        installedEcosystems = found
+    }
+
+    public func scanPackageUpdates(ecosystem: PackageEcosystem? = nil) async {
+        guard !isScanningPackageUpdates else { return }
+        isScanningPackageUpdates = true
+        packageUpgradeErrors.removeAll()
+
+        if installedEcosystems.isEmpty {
+            await detectInstalledPackageEcosystems()
+        }
+
+        let targetEcosystems: [PackageEcosystem]
+        if let eco = ecosystem ?? selectedPackageEcosystem {
+            targetEcosystems = [eco]
+        } else {
+            targetEcosystems = PackageEcosystem.allCases.filter { installedEcosystems[$0] != nil }
+        }
+
+        let manager = packageUpdateManager
+        let results: [EcosystemScanResult] = await withTaskGroup(of: EcosystemScanResult.self) { group in
+            for eco in targetEcosystems {
+                group.addTask {
+                    await manager.scan(ecosystem: eco)
+                }
+            }
+            var collected: [EcosystemScanResult] = []
+            for await res in group {
+                collected.append(res)
+            }
+            return collected
+        }
+
+        for res in results {
+            packageScanResults[res.ecosystem] = res
+        }
+        hasScannedPackageUpdates = true
+        isScanningPackageUpdates = false
+    }
+
+    public func upgradeSinglePackage(_ item: PackageUpdateItem) async {
+        guard !updatingPackageIDs.contains(item.id) else { return }
+        updatingPackageIDs.insert(item.id)
+        packageUpgradeErrors.removeValue(forKey: item.id)
+
+        let manager = packageUpdateManager
+        let result = await Task.detached(priority: .userInitiated) {
+            manager.upgrade(item: item)
+        }.value
+
+        updatingPackageIDs.remove(item.id)
+        if result.succeeded {
+            if let existing = packageScanResults[item.ecosystem] {
+                let remaining = existing.items.filter { $0.id != item.id }
+                packageScanResults[item.ecosystem] = EcosystemScanResult(
+                    ecosystem: existing.ecosystem,
+                    isInstalled: existing.isInstalled,
+                    binaryPath: existing.binaryPath,
+                    items: remaining,
+                    errorMessage: existing.errorMessage
+                )
+            }
+            statusMessage = "已成功更新「\(item.name)」至 \(item.latestVersion)"
+        } else {
+            packageUpgradeErrors[item.id] = result.message
+        }
+    }
+
+    public func upgradeAllVisiblePackages() async {
+        guard !isUpgradingAllPackages else { return }
+        let items = visiblePackageUpdates
+        guard !items.isEmpty else { return }
+
+        let cancelFlag = ScanCancelFlag()
+        batchUpgradeCancelBox = cancelFlag
+        isUpgradingAllPackages = true
+        batchUpgradeTotal = items.count
+        batchUpgradeCompleted = 0
+        batchUpgradeSucceeded = 0
+        batchUpgradeFailed = 0
+
+        for item in items {
+            if cancelFlag.isCancelled { break }
+            batchUpgradeCurrentName = item.name
+            await upgradeSinglePackage(item)
+            batchUpgradeCompleted += 1
+            if packageUpgradeErrors[item.id] == nil {
+                batchUpgradeSucceeded += 1
+            } else {
+                batchUpgradeFailed += 1
+            }
+        }
+
+        let wasCancelled = cancelFlag.isCancelled
+        isUpgradingAllPackages = false
+        batchUpgradeCancelBox = nil
+        batchUpgradeCurrentName = ""
+        if wasCancelled {
+            statusMessage = "已停止批量更新：已完成 \(batchUpgradeCompleted)/\(batchUpgradeTotal)（成功 \(batchUpgradeSucceeded)，失败 \(batchUpgradeFailed)）"
+        } else {
+            statusMessage = batchUpgradeFailed == 0
+                ? "全部 \(batchUpgradeSucceeded) 个应用/包已更新完成"
+                : "批量更新完成：成功 \(batchUpgradeSucceeded) 项，失败 \(batchUpgradeFailed) 项"
+        }
+    }
+
+    public func cancelBatchPackageUpgrade() {
+        batchUpgradeCancelBox?.cancel()
+    }
+
+    public func ignorePackageUpdate(_ item: PackageUpdateItem) {
+        ignoredPackageUpdateStore.ignore(item)
+        ignoredPackageUpdates = ignoredPackageUpdateStore.allEntries()
+        statusMessage = "已忽略「\(item.name)」的更新提示"
+    }
+
+    public func cleanupOrphanCaskRecord(_ item: PackageUpdateItem) async {
+        guard item.ecosystem == .homebrew && item.isCask else { return }
+        updatingPackageIDs.insert(item.id)
+        let manager = packageUpdateManager
+        let result = await Task.detached(priority: .userInitiated) {
+            manager.forceUninstallOrphanCask(name: item.name)
+        }.value
+        updatingPackageIDs.remove(item.id)
+
+        if result.succeeded {
+            packageUpgradeErrors.removeValue(forKey: item.id)
+            if let existing = packageScanResults[.homebrew] {
+                let remaining = existing.items.filter { $0.id != item.id }
+                packageScanResults[.homebrew] = EcosystemScanResult(
+                    ecosystem: .homebrew,
+                    isInstalled: existing.isInstalled,
+                    binaryPath: existing.binaryPath,
+                    items: remaining,
+                    errorMessage: existing.errorMessage
+                )
+            }
+            statusMessage = result.message
+        } else {
+            packageUpgradeErrors[item.id] = result.message
+        }
+    }
+
+    public func restoreIgnoredPackageUpdate(id: String) {
+        ignoredPackageUpdateStore.remove(id: id)
+        ignoredPackageUpdates = ignoredPackageUpdateStore.allEntries()
     }
 
     // MARK: - Auto Update Checker

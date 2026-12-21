@@ -588,4 +588,71 @@ struct NeatMacCoreTests {
         #expect(entries[1].name == "SmallFile.txt")
         #expect(entries[1].canDrillDown == false)
     }
+
+    @Test("PhotoIgnoredGroupsStore persists confirmed photo groups and restores cleanly")
+    func testPhotoIgnoredGroupsStore() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let storageURL = root.appendingPathComponent("photo_ignored.json")
+        let store = PhotoIgnoredGroupsStore(fileURL: storageURL)
+        store.ignoreGroup(photoIDs: ["license_front", "license_back"], displayTitle: "IMG_4508 / IMG_4509")
+        store.ignoreItem(id: "screenshot_1", displayName: "Screen Shot.png")
+
+        // Reload from disk to verify persistence
+        let reloaded = PhotoIgnoredGroupsStore(fileURL: storageURL)
+        #expect(reloaded.isGroupIgnored(photoIDs: ["license_back", "license_front"]))
+        #expect(!reloaded.isGroupIgnored(photoIDs: ["license_front", "other_photo"]))
+        #expect(reloaded.isItemIgnored(id: "screenshot_1"))
+
+        if let id = reloaded.allIgnoredGroups().first?.id {
+            reloaded.removeIgnoredGroup(id: id)
+        }
+        #expect(!reloaded.isGroupIgnored(photoIDs: ["license_front", "license_back"]))
+    }
+
+    @Test("PackageUpdateManager parses Homebrew, npm, pip, and RubyGems outdated outputs & ignore store works")
+    func testPackageUpdateParsersAndIgnoreStore() throws {
+        let brewJSON = """
+        {
+          "formulae": [
+            { "name": "ripgrep", "installed_versions": ["14.0.0"], "current_version": "14.1.1" }
+          ],
+          "casks": [
+            { "name": "raycast", "installed_versions": ["1.80.0"], "current_version": "1.85.0" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let brewItems = PackageUpdateManager.parseHomebrewOutdatedJSON(brewJSON)
+        #expect(brewItems.count == 2)
+        #expect(brewItems[0].isCask == true)
+        #expect(brewItems[0].name == "raycast")
+        #expect(brewItems[1].name == "ripgrep")
+
+        let npmJSON = """
+        {
+          "typescript": { "current": "5.5.0", "latest": "5.7.2" }
+        }
+        """.data(using: .utf8)!
+        let npmItems = PackageUpdateManager.parseNpmOutdatedJSON(npmJSON, ecosystem: .npm, kindLabel: "npm 全局包")
+        #expect(npmItems.count == 1)
+        #expect(npmItems[0].latestVersion == "5.7.2")
+
+        let pipJSON = """
+        [{"name": "requests", "version": "2.31.0", "latest_version": "2.32.3"}]
+        """.data(using: .utf8)!
+        let pipItems = PackageUpdateManager.parsePipOutdatedJSON(pipJSON)
+        #expect(pipItems.count == 1)
+
+        let gemItems = PackageUpdateManager.parseGemOutdatedOutput("bundler (2.5.10 < 2.6.2)\n")
+        #expect(gemItems.count == 1)
+        #expect(gemItems[0].name == "bundler")
+
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ignoreStore = IgnoredPackageUpdateStore(fileURL: root.appendingPathComponent("ignored_pkgs.json"))
+        ignoreStore.ignore(brewItems[0])
+        #expect(ignoreStore.isIgnored(brewItems[0]))
+        #expect(!ignoreStore.isIgnored(brewItems[1]))
+    }
 }

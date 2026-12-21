@@ -31,11 +31,12 @@ fi
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
 echo "==> Signing $APP_BUNDLE..."
+ENTITLEMENTS="$ROOT_DIR/Resources/NeatMac.entitlements"
 if [[ -n "$SIGN_IDENTITY" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$SIGN_IDENTITY"; then
-    codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+    codesign --force --deep --options runtime --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
     echo "Signed with: $SIGN_IDENTITY"
 else
-    codesign --force --deep --sign - "$APP_BUNDLE"
+    codesign --force --deep --entitlements "$ENTITLEMENTS" --sign - "$APP_BUNDLE"
     echo "Signed with ad-hoc signature."
 fi
 
