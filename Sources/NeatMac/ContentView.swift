@@ -13,7 +13,7 @@ struct ContentView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebarView
-                .frame(width: 224)
+                .frame(width: 236)
                 .layoutPriority(1)
 
             Rectangle()
@@ -456,12 +456,16 @@ private struct SidebarItemButton: View {
                 Text(section.localizedTitle)
                     .font(.subheadline.weight(isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 if let badgeText {
                     Text(badgeText)
                         .font(.caption2.weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2)
                         .background(
@@ -470,6 +474,7 @@ private struct SidebarItemButton: View {
                         )
                         .foregroundStyle(isSelected ? accent : .secondary)
                         .contentTransition(.numericText())
+                        .layoutPriority(1)
                 }
             }
             .padding(.horizontal, 10)

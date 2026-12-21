@@ -54,7 +54,9 @@ struct NeatBadgePill: View {
             }
             Text(text)
                 .font(.caption2.weight(.medium))
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 7)
         .padding(.vertical, 2.5)
         .background(color.opacity(0.13), in: Capsule())
