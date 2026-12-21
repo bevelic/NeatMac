@@ -277,20 +277,20 @@ struct DeletionSummaryBanner: View {
                 }
             }
 
-            Spacer()
-
             if !summary.permissionBlockedURLs.isEmpty {
                 if let onRetryWithAdmin {
                     Button("管理员权限重试") {
                         onRetryWithAdmin()
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 if summary.usedAdminPrivileges {
                     Button("完全磁盘访问") {
                         RunningAppController.openFullDiskAccessSettings()
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -301,13 +301,26 @@ struct DeletionSummaryBanner: View {
             NeatIconActionButton(
                 systemImage: "xmark",
                 helpText: "关闭提示",
-                tint: .primary,
+                tint: .secondary,
                 action: onDismiss
             )
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
         .padding(.vertical, 10)
-        .neatCard(cornerRadius: 12, isHighlighted: true, accent: tint)
+        .frame(maxWidth: 580)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(tint.opacity(0.08))
+                )
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(tint.opacity(0.45), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.24), radius: 18, y: 8)
         .task(id: summaryTaskKey) {
             remainingSeconds = 5
             for remaining in stride(from: 4, through: 0, by: -1) {

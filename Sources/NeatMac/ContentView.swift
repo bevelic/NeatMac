@@ -23,43 +23,39 @@ struct ContentView: View {
             ZStack(alignment: .top) {
                 NeatCanvasBackground(accent: NeatTheme.accent(for: state.selectedSection))
 
-                VStack(spacing: 0) {
-                    if let summary = state.lastSummary {
-                        DeletionSummaryBanner(
-                            summary: summary,
-                            onRetryWithAdmin: {
-                                state.retryPermissionBlockedWithAdmin()
-                            },
-                            onDismiss: {
-                                withAnimation(NeatTheme.snappySpring) {
-                                    state.lastSummary = nil
-                                }
-                            }
-                        )
-                        .padding(.horizontal, 20)
-                        .padding(.top, 14)
-                        .padding(.bottom, 4)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    } else if let status = state.statusMessage {
-                        statusToast(status)
-                            .padding(.horizontal, 20)
-                            .padding(.top, 14)
-                            .padding(.bottom, 4)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    detailContent
-                        .id(state.selectedSection)
-                        .transition(.opacity.combined(with: .scale(scale: 0.992)))
-                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                .animation(NeatTheme.snappySpring, value: state.lastSummary != nil)
-                .animation(NeatTheme.snappySpring, value: state.statusMessage)
-                .animation(.easeOut(duration: 0.18), value: state.selectedSection)
+                detailContent
+                    .id(state.selectedSection)
+                    .transition(.opacity.combined(with: .scale(scale: 0.992)))
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(.easeOut(duration: 0.18), value: state.selectedSection)
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
+            .overlay(alignment: .top) {
+                if let summary = state.lastSummary {
+                    DeletionSummaryBanner(
+                        summary: summary,
+                        onRetryWithAdmin: {
+                            state.retryPermissionBlockedWithAdmin()
+                        },
+                        onDismiss: {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.lastSummary = nil
+                            }
+                        }
+                    )
+                    .padding(.top, 14)
+                    .padding(.horizontal, 24)
+                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94)))
+                } else if let status = state.statusMessage {
+                    statusToast(status)
+                        .padding(.top, 14)
+                        .padding(.horizontal, 24)
+                        .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94)))
+                }
+            }
+            .animation(NeatTheme.snappySpring, value: state.lastSummary != nil)
+            .animation(NeatTheme.snappySpring, value: state.statusMessage)
         }
         .overlay {
             if let progress = state.deletionProgress {
@@ -317,15 +313,23 @@ struct ContentView: View {
 
     private func statusToast(_ status: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .foregroundStyle(NeatTheme.brandCyan)
+            ZStack {
+                Circle()
+                    .fill(NeatTheme.brandCyan.opacity(0.2))
+                    .frame(width: 24, height: 24)
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(NeatTheme.brandCyan)
+            }
             Text(status)
-                .font(.subheadline)
-            Spacer()
+                .font(.subheadline.weight(.medium))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Text("\(statusToastRemainingSeconds)s")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-            NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .primary) {
+                .padding(.leading, 4)
+            NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .secondary) {
                 withAnimation(NeatTheme.snappySpring) {
                     state.statusMessage = nil
                 }
@@ -333,7 +337,20 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .neatCard(cornerRadius: 11, isHighlighted: true, accent: NeatTheme.brandCyan)
+        .frame(maxWidth: 480)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(NeatTheme.brandCyan.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                )
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(NeatTheme.brandCyan.opacity(0.45), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 18, y: 8)
         .task(id: status) {
             statusToastRemainingSeconds = 5
             for remaining in stride(from: 4, through: 0, by: -1) {

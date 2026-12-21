@@ -31,12 +31,6 @@ struct PhotoCleanerView: View {
             headerBar
             controlsBar
 
-            if let err = state.photoErrorMessage {
-                errorBanner(err)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 10)
-            }
-
             if state.isAnalyzingPhotosWithAI, let progress = state.photoScanProgress {
                 aiProgressBanner(progress)
                     .padding(.horizontal, 20)
@@ -47,6 +41,15 @@ struct PhotoCleanerView: View {
 
             bottomDock
         }
+        .overlay(alignment: .top) {
+            if let err = state.photoErrorMessage {
+                errorBanner(err)
+                    .padding(.top, 14)
+                    .padding(.horizontal, 24)
+                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94)))
+            }
+        }
+        .animation(NeatTheme.snappySpring, value: state.photoErrorMessage)
         .sheet(isPresented: $state.showPhotoAISettingsSheet) {
             PhotoAISettingsSheet(state: state)
         }
@@ -211,7 +214,7 @@ struct PhotoCleanerView: View {
 
     private var controlsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 // Source Switcher
                 Picker("照片来源", selection: $state.photoSourceType) {
                     ForEach(PhotoSourceType.allCases) { source in
@@ -220,7 +223,7 @@ struct PhotoCleanerView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(width: 178)
                 .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
 
                 if state.photoSourceType == .localFolder {
@@ -248,7 +251,7 @@ struct PhotoCleanerView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 126)
+                    .frame(width: 104)
                     .disabled(state.isScanningPhotos)
                 }
 
@@ -258,7 +261,7 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 96)
+                .frame(width: 84)
                 .disabled(state.isScanningPhotos)
 
                 Picker("相似度", selection: $state.photoScanOptions.similarityPreset) {
@@ -267,7 +270,7 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 108)
+                .frame(width: 114)
                 .disabled(state.isScanningPhotos)
 
                 Picker("时间窗口", selection: $state.photoScanOptions.timeWindow) {
@@ -276,7 +279,7 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 92)
+                .frame(width: 96)
                 .disabled(state.isScanningPhotos)
 
                 if !state.similarPhotoGroups.isEmpty {
@@ -341,12 +344,18 @@ struct PhotoCleanerView: View {
 
     private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(NeatTheme.brandCoral)
+            ZStack {
+                Circle()
+                    .fill(NeatTheme.brandCoral.opacity(0.2))
+                    .frame(width: 24, height: 24)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(NeatTheme.brandCoral)
+            }
             Text(message)
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .lineLimit(2)
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
             if state.photoSourceType == .photoLibrary && !state.photoLibraryAuthStatus.canReadPhotos {
                 Button("打开系统设置") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos") {
@@ -354,6 +363,7 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .buttonStyle(NeatSecondaryButtonStyle())
+                .fixedSize(horizontal: true, vertical: false)
             }
             Text("\(errorBannerRemainingSeconds)s")
                 .font(.caption.monospacedDigit())
@@ -364,11 +374,20 @@ struct PhotoCleanerView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(NeatTheme.brandCoral.opacity(0.11), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .frame(maxWidth: 520)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(NeatTheme.brandCoral.opacity(0.10))
+                )
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(NeatTheme.brandCoral.opacity(0.32), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(NeatTheme.brandCoral.opacity(0.45), lineWidth: 1)
         )
+        .shadow(color: Color.black.opacity(0.24), radius: 18, y: 8)
         .task(id: message) {
             errorBannerRemainingSeconds = 5
             for remaining in stride(from: 4, through: 0, by: -1) {
