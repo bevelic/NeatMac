@@ -80,16 +80,26 @@ struct LargeFilesView: View {
                     }
                 }
 
-                Picker("大小阈值", selection: $state.largeFileThreshold) {
+                NeatDropdownButton(
+                    title: state.largeFileThreshold.title,
+                    icon: "line.3.horizontal.decrease.circle",
+                    iconTint: NeatTheme.brandRose
+                ) {
                     ForEach(LargeFileThreshold.allCases) { threshold in
-                        Text(threshold.title).tag(threshold)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 104)
-                .onChange(of: state.largeFileThreshold) { _, _ in
-                    if state.hasScannedLargeFiles {
-                        Task { await state.scanLargeFiles() }
+                        Button {
+                            state.largeFileThreshold = threshold
+                            if state.hasScannedLargeFiles {
+                                Task { await state.scanLargeFiles() }
+                            }
+                        } label: {
+                            HStack {
+                                Text(threshold.title)
+                                if state.largeFileThreshold == threshold {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -121,13 +131,27 @@ struct LargeFilesView: View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                 )
 
-                Picker("排序", selection: $state.largeFileSortOrder) {
+                NeatDropdownButton(
+                    title: state.largeFileSortOrder.rawValue,
+                    icon: "arrow.up.arrow.down",
+                    iconTint: NeatTheme.brandRose
+                ) {
                     ForEach(LargeFileSortOrder.allCases) { order in
-                        Text(order.rawValue).tag(order)
+                        Button {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.largeFileSortOrder = order
+                            }
+                        } label: {
+                            HStack {
+                                Text(order.rawValue)
+                                if state.largeFileSortOrder == order {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
-                .labelsHidden()
-                .frame(width: 168)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 12)

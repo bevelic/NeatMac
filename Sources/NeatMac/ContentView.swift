@@ -5,9 +5,10 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var state: AppState
     @State private var isWindowDropTargeted = false
-    @State private var statusToastRemainingSeconds = 5
+    @State private var isToastHovered = false
     @Namespace private var sidebarNS
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
 
     var body: some View {
         HStack(spacing: 0) {
@@ -312,50 +313,49 @@ struct ContentView: View {
     }
 
     private func statusToast(_ status: String) -> some View {
-        HStack(spacing: 9) {
+        let isSuccess = status.contains("成功") || status.contains("已完成") || status.contains("已切换") || status.contains("已保存") || status.contains("已清空")
+        let tint = isSuccess ? NeatTheme.brandEmerald : NeatTheme.brandCyan
+        let iconName = isSuccess ? "checkmark.circle.fill" : "info.circle.fill"
+
+        return HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(NeatTheme.brandCyan.opacity(0.20))
+                    .fill(tint.opacity(0.22))
                     .frame(width: 24, height: 24)
-                Image(systemName: "info.circle.fill")
+                Image(systemName: iconName)
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(NeatTheme.brandCyan)
+                    .foregroundStyle(tint)
             }
             Text(status)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 1, height: 13)
-                .padding(.leading, 2)
-            Text("\(statusToastRemainingSeconds)s")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: true, vertical: false)
             ToastCloseButton(helpText: "关闭") {
                 withAnimation(NeatTheme.snappySpring) {
                     state.statusMessage = nil
                 }
             }
         }
-        .padding(.leading, 11)
+        .padding(.leading, 12)
         .padding(.trailing, 9)
-        .padding(.vertical, 7.5)
-        .liquidGlassToast(tint: NeatTheme.brandCyan, maxWidth: 520, isCapsule: true)
-        .task(id: status) {
-            statusToastRemainingSeconds = 5
-            for remaining in stride(from: 4, through: 0, by: -1) {
-                try? await Task.sleep(for: .seconds(1))
+        .padding(.vertical, 8)
+        .liquidGlassToast(tint: tint, maxWidth: 520, isCapsule: true)
+        .onHover { hovering in
+            isToastHovered = hovering
+        }
+        .task(id: "\(status)-\(appearance.toastDuration)") {
+            let duration = appearance.toastDuration
+            var elapsed: Double = 0
+            while elapsed < duration {
+                try? await Task.sleep(for: .milliseconds(200))
                 if Task.isCancelled { return }
-                if remaining == 0 {
-                    withAnimation(NeatTheme.snappySpring) {
-                        if state.statusMessage == status {
-                            state.statusMessage = nil
-                        }
-                    }
-                } else {
-                    statusToastRemainingSeconds = remaining
+                if !isToastHovered {
+                    elapsed += 0.2
+                }
+            }
+            withAnimation(NeatTheme.snappySpring) {
+                if state.statusMessage == status {
+                    state.statusMessage = nil
                 }
             }
         }

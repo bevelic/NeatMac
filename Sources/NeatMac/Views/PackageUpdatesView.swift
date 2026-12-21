@@ -93,21 +93,56 @@ struct PackageUpdatesView: View {
 
             // Controls bar: Ecosystem Dropdown + Search
             HStack(spacing: 10) {
-                Picker("生态类型", selection: $state.selectedPackageEcosystem) {
-                    Text("全部已安装生态 (\(state.installedEcosystems.count))").tag(PackageEcosystem?.none)
+                let selectedEcoTitle: String = {
+                    if let eco = state.selectedPackageEcosystem {
+                        let count = state.packageScanResults[eco]?.items.filter { !state.ignoredPackageUpdateStore.isIgnored($0) }.count ?? 0
+                        return count > 0 ? "\(eco.title) · \(count) 项更新" : eco.title
+                    }
+                    return "全部已安装生态 (\(state.installedEcosystems.count))"
+                }()
+
+                NeatDropdownButton(
+                    title: selectedEcoTitle,
+                    icon: state.selectedPackageEcosystem?.systemImage ?? "shippingbox.fill",
+                    iconTint: accent,
+                    maxTitleWidth: 220
+                ) {
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.selectedPackageEcosystem = nil
+                        }
+                    } label: {
+                        HStack {
+                            Text("全部已安装生态 (\(state.installedEcosystems.count))")
+                            if state.selectedPackageEcosystem == nil {
+                                Spacer()
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+
                     Divider()
+
                     ForEach(PackageEcosystem.allCases) { eco in
                         let installed = state.installedEcosystems[eco] != nil
                         let count = state.packageScanResults[eco]?.items.filter { !state.ignoredPackageUpdateStore.isIgnored($0) }.count ?? 0
                         let suffix = installed ? (count > 0 ? " · \(count) 项更新" : "") : "（未安装）"
-                        Text("\(eco.title)\(suffix)").tag(Optional(eco))
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 230)
-                .onChange(of: state.selectedPackageEcosystem) { _, newValue in
-                    if state.hasScannedPackageUpdates, let eco = newValue, state.packageScanResults[eco] == nil {
-                        Task { await state.scanPackageUpdates(ecosystem: eco) }
+                        Button {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.selectedPackageEcosystem = eco
+                            }
+                            if state.hasScannedPackageUpdates, state.packageScanResults[eco] == nil {
+                                Task { await state.scanPackageUpdates(ecosystem: eco) }
+                            }
+                        } label: {
+                            HStack {
+                                Label("\(eco.title)\(suffix)", systemImage: eco.systemImage)
+                                if state.selectedPackageEcosystem == eco {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
 

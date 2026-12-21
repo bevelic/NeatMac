@@ -96,6 +96,8 @@ public enum LargeFileSortOrder: String, CaseIterable, Identifiable {
 public enum AppSortOrder: String, CaseIterable, Identifiable {
     case sizeDesc = "按大小（从大到小）"
     case sizeAsc = "按大小（从小到大）"
+    case installedNewest = "按安装时间（最新优先）"
+    case installedOldest = "按安装时间（最早优先）"
     case nameAsc = "按名称（A–Z）"
     case nameDesc = "按名称（Z–A）"
 
@@ -139,18 +141,32 @@ public final class AppState {
             UserDefaults.standard.set(enableLiquidGlass, forKey: Self.liquidGlassKey)
         }
     }
+    public var toastStylePreset: ToastStylePreset {
+        didSet {
+            UserDefaults.standard.set(toastStylePreset.rawValue, forKey: Self.toastStyleKey)
+        }
+    }
+    public var toastDurationSeconds: Double {
+        didSet {
+            UserDefaults.standard.set(toastDurationSeconds, forKey: Self.toastDurationKey)
+        }
+    }
 
     public var neatAppearance: NeatAppearance {
         NeatAppearance(
             theme: appThemePreset,
             accentChoice: appAccentChoice,
-            enableLiquidGlass: enableLiquidGlass
+            enableLiquidGlass: enableLiquidGlass,
+            toastStyle: toastStylePreset,
+            toastDuration: toastDurationSeconds
         )
     }
 
     private static let themePresetKey = "NeatMac.appThemePreset"
     private static let accentChoiceKey = "NeatMac.appAccentChoice"
     private static let liquidGlassKey = "NeatMac.enableLiquidGlass"
+    private static let toastStyleKey = "NeatMac.toastStylePreset"
+    private static let toastDurationKey = "NeatMac.toastDurationSeconds"
 
     // Services
     public let safetyPolicy = SafetyPolicy()
@@ -402,6 +418,16 @@ public final class AppState {
             self.enableLiquidGlass = UserDefaults.standard.bool(forKey: Self.liquidGlassKey)
         }
 
+        if let rawToastStyle = UserDefaults.standard.string(forKey: Self.toastStyleKey),
+           let style = ToastStylePreset(rawValue: rawToastStyle) {
+            self.toastStylePreset = style
+        } else {
+            self.toastStylePreset = .liquidGlass
+        }
+
+        let savedDuration = UserDefaults.standard.double(forKey: Self.toastDurationKey)
+        self.toastDurationSeconds = savedDuration >= 1.5 ? savedDuration : 3.0
+
         if UserDefaults.standard.object(forKey: Self.trashMonitorKey) == nil {
             self.isTrashMonitorEnabled = true
         } else {
@@ -551,6 +577,16 @@ public final class AppState {
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             case .sizeAsc:
                 if lhs.bundleSize != rhs.bundleSize { return lhs.bundleSize < rhs.bundleSize }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .installedNewest:
+                let ld = lhs.installedDate ?? .distantPast
+                let rd = rhs.installedDate ?? .distantPast
+                if ld != rd { return ld > rd }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .installedOldest:
+                let ld = lhs.installedDate ?? .distantFuture
+                let rd = rhs.installedDate ?? .distantFuture
+                if ld != rd { return ld < rd }
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             case .nameAsc:
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending

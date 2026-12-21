@@ -158,6 +158,9 @@ struct SettingsAndPermissionsView: View {
         .onAppear {
             state.refreshSystemPermissions()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.refreshSystemPermissions()
+        }
     }
 
     // MARK: - 1. Appearance & Themes Tab
@@ -229,7 +232,112 @@ struct SettingsAndPermissionsView: View {
                 }
                 .neatCard(cornerRadius: 14)
             }
+
+            // Notification Toast Style & Duration
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("通知气泡样式与时长", "Notification Banner Style"))
+                            .font(.headline)
+                        Text(L10n.t("自定义顶部悬浮提示的视觉风格与自动消失时长（鼠标悬停时自动暂停消失）。", "Customize floating HUD appearance and auto-dismiss duration (pauses on hover)."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        state.statusMessage = L10n.t("通知预览：当前为「\(state.toastStylePreset.title)」风格", "Preview: \(state.toastStylePreset.title) notification style")
+                    } label: {
+                        Label(L10n.t("预览通知", "Preview"), systemImage: "bell.badge")
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                }
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(ToastStylePreset.allCases) { style in
+                        toastStyleCard(style)
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("通知自动消失时长", "Auto-Dismiss Duration"))
+                            .font(.subheadline.weight(.medium))
+                        Text(L10n.t("默认 3 秒，静默计时不显示突兀倒计时数字", "Default 3s with silent timer (no distracting countdown text)"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("", selection: $state.toastDurationSeconds) {
+                        Text("2 秒").tag(2.0)
+                        Text("3 秒").tag(3.0)
+                        Text("5 秒").tag(5.0)
+                        Text("8 秒").tag(8.0)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                }
+                .padding(14)
+                .neatCard(cornerRadius: 14)
+            }
         }
+    }
+
+    private func toastStyleCard(_ style: ToastStylePreset) -> some View {
+        let isSelected = state.toastStylePreset == style
+        return Button {
+            withAnimation(NeatTheme.snappySpring) {
+                state.toastStylePreset = style
+            }
+            state.statusMessage = L10n.t("已切换通知风格为「\(style.title)」", "Notification style: \(style.title)")
+        } label: {
+            HStack(spacing: 10) {
+                // Mini toast visual badge
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(
+                            style == .tintedPill
+                                ? NeatTheme.brandCyan.opacity(0.24)
+                                : (style == .elevatedCard
+                                   ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
+                                   : Color.primary.opacity(0.07))
+                        )
+                        .frame(width: 34, height: 34)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(
+                                    style == .liquidGlass || style == .tintedPill
+                                        ? NeatTheme.brandCyan.opacity(0.55)
+                                        : Color.primary.opacity(0.12),
+                                    lineWidth: 1
+                                )
+                        )
+                    Image(systemName: style == .liquidGlass ? "sparkles" : (style == .tintedPill ? "capsule.fill" : (style == .elevatedCard ? "rectangle.inset.filled" : "minus.circle")))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(style == .minimal ? .secondary : NeatTheme.brandCyan)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(style.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(style.subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isSelected ? NeatTheme.brandCyan : Color.secondary.opacity(0.35))
+            }
+            .padding(11)
+            .neatCard(cornerRadius: 12, isHighlighted: isSelected, accent: NeatTheme.brandCyan)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func themePresetCard(_ preset: AppThemePreset) -> some View {
@@ -478,13 +586,20 @@ struct SettingsAndPermissionsView: View {
             HStack(spacing: 12) {
                 permissionCard(
                     title: L10n.t("完全磁盘访问权限", "Full Disk Access"),
-                    subtitle: L10n.t("扫描系统缓存、废纸篓与应用深度残留所需", "Required to scan protected caches, Trash & app leftovers"),
+                    subtitle: state.fullDiskAccessStatus.isGranted
+                        ? L10n.t("扫描系统缓存、废纸篓与应用深度残留所需（已正常生效）", "Required to scan protected caches, Trash & app leftovers (Active)")
+                        : L10n.t("扫描系统缓存、废纸篓与应用深度残留所需。若更新版本后系统设置中显示已开启但此处未生效，请点「重置失效记录」后重新勾选。", "Required for protected caches & leftovers. If already toggled on after an update, click Reset Stale Entry and re-enable."),
                     icon: "internaldrive.fill",
                     isOK: state.fullDiskAccessStatus.isGranted,
                     statusText: state.fullDiskAccessStatus.isGranted
                         ? L10n.t("已授权", "Granted")
                         : L10n.t("建议开启", "Recommended"),
-                    actionTitle: L10n.t("前往系统设置", "Open Settings")
+                    actionTitle: L10n.t("前往系统设置", "Open Settings"),
+                    secondaryActionTitle: state.fullDiskAccessStatus.isGranted ? nil : L10n.t("重置失效记录", "Reset Stale Entry"),
+                    secondaryAction: {
+                        SystemPermissionsService.resetFullDiskAccessAndOpenSettings()
+                        state.statusMessage = L10n.t("已清理旧版本权限记录，请在系统设置中重新勾选 NeatMac", "Cleared stale permission entry — please re-enable NeatMac in System Settings")
+                    }
                 ) {
                     SystemPermissionsService.openFullDiskAccessSettings()
                 }
@@ -518,6 +633,8 @@ struct SettingsAndPermissionsView: View {
         isOK: Bool,
         statusText: String,
         actionTitle: String,
+        secondaryActionTitle: String? = nil,
+        secondaryAction: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) -> some View {
         let tint = isOK ? NeatTheme.brandEmerald : NeatTheme.brandAmber
@@ -541,14 +658,18 @@ struct SettingsAndPermissionsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
+                if let secondaryActionTitle, let secondaryAction {
+                    Button(secondaryActionTitle, action: secondaryAction)
+                        .buttonStyle(NeatSecondaryButtonStyle())
+                }
                 Button(actionTitle, action: action)
                     .buttonStyle(NeatSecondaryButtonStyle())
             }
         }
         .padding(15)
-        .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 146, alignment: .leading)
         .neatCard(cornerRadius: 14, isHighlighted: !isOK, accent: NeatTheme.brandAmber)
     }
 

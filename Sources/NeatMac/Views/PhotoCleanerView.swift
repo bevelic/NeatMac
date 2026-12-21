@@ -8,7 +8,8 @@ struct PhotoCleanerView: View {
     @State private var sideBySideGroup: SimilarPhotoGroup?
     @State private var filterUnanalyzedOnly = false
     @State private var showIgnoredPhotosSheet = false
-    @State private var errorBannerRemainingSeconds = 5
+    @State private var isErrorBannerHovered = false
+    @Environment(\.neatAppearance) private var appearance
 
     private let accent = NeatTheme.accent(for: .photoCleaner)
     private let gradient = NeatTheme.gradient(for: .photoCleaner)
@@ -167,7 +168,14 @@ struct PhotoCleanerView: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 8) {
-                Menu {
+                let activeName = state.activePhotoAIProfile?.name ?? L10n.t("未配置", "Not Set")
+                NeatDropdownButton(
+                    title: L10n.t("识图模型（\(activeName)）", "Vision Model (\(activeName))"),
+                    icon: "sparkles.rectangle.stack",
+                    iconTint: accent,
+                    maxTitleWidth: 190,
+                    helpText: L10n.t("快速切换已配置的视觉大模型，或打开模型配置页面", "Switch configured vision models or open model settings")
+                ) {
                     if state.photoAIProfiles.isEmpty {
                         Text(L10n.t("尚未配置识图模型", "No vision models configured"))
                             .foregroundStyle(.secondary)
@@ -198,35 +206,7 @@ struct PhotoCleanerView: View {
                     } label: {
                         Label(L10n.t("配置模型…", "Configure Models…"), systemImage: "slider.horizontal.3")
                     }
-                } label: {
-                    let activeName = state.activePhotoAIProfile?.name ?? L10n.t("未配置", "Not Set")
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles.rectangle.stack")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(accent)
-                        Text(L10n.t("识图模型（\(activeName)）", "Vision Model (\(activeName))"))
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: 190)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                    )
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize(horizontal: true, vertical: false)
-                .help(L10n.t("快速切换已配置的视觉大模型，或打开模型配置页面", "Switch configured vision models or open model settings"))
 
                 if !state.similarPhotoGroups.isEmpty {
                     Button {
@@ -276,72 +256,124 @@ struct PhotoCleanerView: View {
                 .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
 
                 if state.photoSourceType == .localFolder {
-                    Button {
-                        chooseFolder()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "folder.fill")
-                                .font(.caption)
-                                .foregroundStyle(accent)
-                            Text(folderTitle)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                        )
+                    QuickFolderMenuButton(
+                        currentURL: state.photoLocalFolderURL,
+                        accent: accent,
+                        panelTitle: "选择要扫描相似照片的文件夹"
+                    ) { url in
+                        state.photoLocalFolderURL = url
                     }
-                    .buttonStyle(.plain)
-                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(state.isScanningPhotos)
                 } else {
-                    Picker("相册", selection: $state.photoScanOptions.albumIdentifier) {
-                        Text(L10n.t("全部照片", "All Photos")).tag(String?.none)
-                        ForEach(state.photoAlbums) { album in
-                            Text("\(album.title) (\(album.assetCount))").tag(Optional(album.id))
+                    let currentAlbumTitle: String = {
+                        if let id = state.photoScanOptions.albumIdentifier,
+                           let album = state.photoAlbums.first(where: { $0.id == id }) {
+                            return "\(album.title) (\(album.assetCount))"
+                        }
+                        return L10n.t("全部照片", "All Photos")
+                    }()
+                    NeatDropdownButton(
+                        title: currentAlbumTitle,
+                        icon: "photo.on.rectangle",
+                        iconTint: accent,
+                        compact: true,
+                        maxTitleWidth: 150
+                    ) {
+                        Button {
+                            state.photoScanOptions.albumIdentifier = nil
+                        } label: {
+                            HStack {
+                                Text(L10n.t("全部照片", "All Photos"))
+                                if state.photoScanOptions.albumIdentifier == nil {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        if !state.photoAlbums.isEmpty {
+                            Divider()
+                            ForEach(state.photoAlbums) { album in
+                                Button {
+                                    state.photoScanOptions.albumIdentifier = album.id
+                                } label: {
+                                    HStack {
+                                        Text("\(album.title) (\(album.assetCount))")
+                                        if state.photoScanOptions.albumIdentifier == album.id {
+                                            Spacer()
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    .labelsHidden()
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(maxWidth: 168, alignment: .leading)
                     .disabled(state.isScanningPhotos)
                 }
 
-                Picker("日期范围", selection: $state.photoScanOptions.dateRange) {
+                NeatDropdownButton(
+                    title: state.photoScanOptions.dateRange.title,
+                    icon: "calendar",
+                    iconTint: .secondary,
+                    compact: true
+                ) {
                     ForEach(PhotoDateRangeFilter.allCases) { range in
-                        Text(range.title).tag(range)
+                        Button {
+                            state.photoScanOptions.dateRange = range
+                        } label: {
+                            HStack {
+                                Text(range.title)
+                                if state.photoScanOptions.dateRange == range {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos)
 
-                Picker("相似度", selection: $state.photoScanOptions.similarityPreset) {
+                NeatDropdownButton(
+                    title: "\(L10n.t("相似度：", "Sim: "))\(state.photoScanOptions.similarityPreset.shortTitle)",
+                    icon: "slider.horizontal.3",
+                    iconTint: .secondary,
+                    compact: true
+                ) {
                     ForEach(PhotoSimilarityPreset.allCases) { preset in
-                        Text("\(L10n.t("相似度：", "Sim: "))\(preset.shortTitle)").tag(preset)
+                        Button {
+                            state.photoScanOptions.similarityPreset = preset
+                        } label: {
+                            HStack {
+                                Text("\(L10n.t("相似度：", "Sim: "))\(preset.shortTitle)")
+                                if state.photoScanOptions.similarityPreset == preset {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos)
 
-                Picker("时间窗口", selection: $state.photoScanOptions.timeWindow) {
+                NeatDropdownButton(
+                    title: state.photoScanOptions.timeWindow.title,
+                    icon: "clock",
+                    iconTint: .secondary,
+                    compact: true
+                ) {
                     ForEach(PhotoTimeWindowOption.allCases) { window in
-                        Text(window.title).tag(window)
+                        Button {
+                            state.photoScanOptions.timeWindow = window
+                        } label: {
+                            HStack {
+                                Text(window.title)
+                                if state.photoScanOptions.timeWindow == window {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos)
 
                 Rectangle()
@@ -355,7 +387,12 @@ struct PhotoCleanerView: View {
                         .font(.caption)
                         .fixedSize(horizontal: true, vertical: false)
 
-                    Menu {
+                    NeatDropdownButton(
+                        title: L10n.t("智能勾选", "Smart Select"),
+                        icon: "wand.and.stars",
+                        iconTint: accent,
+                        compact: true
+                    ) {
                         Button(L10n.t("按 AI 推荐勾选其余待删照片", "Select non-best by AI")) {
                             state.applyPhotoRecommendations(aiOnly: true)
                         }
@@ -370,13 +407,7 @@ struct PhotoCleanerView: View {
                         Button(L10n.t("清空全部勾选", "Clear selection")) {
                             state.selectedPhotoIDsForDeletion.removeAll()
                         }
-                    } label: {
-                        Label(L10n.t("智能勾选", "Smart Select"), systemImage: "wand.and.stars")
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 Button {
@@ -454,37 +485,32 @@ struct PhotoCleanerView: View {
                 .buttonStyle(NeatSecondaryButtonStyle())
                 .fixedSize(horizontal: true, vertical: false)
             }
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 1, height: 13)
-                .padding(.leading, 2)
-            Text("\(errorBannerRemainingSeconds)s")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: true, vertical: false)
             ToastCloseButton(helpText: "关闭") {
                 withAnimation(NeatTheme.snappySpring) {
                     state.photoErrorMessage = nil
                 }
             }
         }
-        .padding(.leading, 11)
+        .padding(.leading, 12)
         .padding(.trailing, 9)
-        .padding(.vertical, 7.5)
+        .padding(.vertical, 8)
         .liquidGlassToast(tint: NeatTheme.brandCoral, maxWidth: 540, isCapsule: true)
-        .task(id: message) {
-            errorBannerRemainingSeconds = 5
-            for remaining in stride(from: 4, through: 0, by: -1) {
-                try? await Task.sleep(for: .seconds(1))
+        .onHover { hovering in
+            isErrorBannerHovered = hovering
+        }
+        .task(id: "\(message)-\(appearance.toastDuration)") {
+            let duration = max(appearance.toastDuration, 3.0)
+            var elapsed: Double = 0
+            while elapsed < duration {
+                try? await Task.sleep(for: .milliseconds(200))
                 if Task.isCancelled { return }
-                if remaining == 0 {
-                    withAnimation(NeatTheme.snappySpring) {
-                        if state.photoErrorMessage == message {
-                            state.photoErrorMessage = nil
-                        }
-                    }
-                } else {
-                    errorBannerRemainingSeconds = remaining
+                if !isErrorBannerHovered {
+                    elapsed += 0.2
+                }
+            }
+            withAnimation(NeatTheme.snappySpring) {
+                if state.photoErrorMessage == message {
+                    state.photoErrorMessage = nil
                 }
             }
         }

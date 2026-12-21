@@ -29,6 +29,7 @@ public final class SystemPermissionsService: @unchecked Sendable {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         let protectedProbes: [URL] = [
+            home.appendingPathComponent("Library/Safari/CloudTabs.db"),
             home.appendingPathComponent("Library/Safari/Bookmarks.plist"),
             home.appendingPathComponent("Library/Mail"),
             home.appendingPathComponent("Library/Messages"),
@@ -38,15 +39,17 @@ public final class SystemPermissionsService: @unchecked Sendable {
         var sawProtectedTarget = false
         for url in protectedProbes {
             let path = url.path
-            if fm.fileExists(atPath: path) {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: path, isDirectory: &isDir) {
                 sawProtectedTarget = true
-                var isDir: ObjCBool = false
-                if fm.fileExists(atPath: path, isDirectory: &isDir) {
-                    if isDir.boolValue {
-                        if (try? fm.contentsOfDirectory(atPath: path)) != nil {
-                            return .granted
-                        }
-                    } else if fm.isReadableFile(atPath: path) {
+                if isDir.boolValue {
+                    if (try? fm.contentsOfDirectory(atPath: path)) != nil {
+                        return .granted
+                    }
+                } else {
+                    let fd = open(path, O_RDONLY)
+                    if fd >= 0 {
+                        close(fd)
                         return .granted
                     }
                 }
@@ -54,6 +57,29 @@ public final class SystemPermissionsService: @unchecked Sendable {
         }
 
         return sawProtectedTarget ? .denied : .unknown
+    }
+
+    /// Resets stale TCC Full Disk Access entries for this app's bundle identifier
+    /// (useful after an ad-hoc signed update changes the binary CDHash) and opens System Settings.
+    @MainActor
+    @discardableResult
+    public static func resetFullDiskAccessAndOpenSettings() -> Bool {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.neatmac.app"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "SystemPolicyAllFiles", bundleID]
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        var ok = false
+        do {
+            try process.run()
+            process.waitUntilExit()
+            ok = (process.terminationStatus == 0)
+        } catch {
+            ok = false
+        }
+        openFullDiskAccessSettings()
+        return ok
     }
 
     public func launchAtLoginStatus() -> LaunchAtLoginStatus {

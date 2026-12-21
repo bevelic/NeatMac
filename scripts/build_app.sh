@@ -36,7 +36,7 @@ if [[ -n "$SIGN_IDENTITY" ]] && security find-identity -v -p codesigning 2>/dev/
     codesign --force --deep --options runtime --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
     echo "Signed with: $SIGN_IDENTITY"
 else
-    codesign --force --deep --entitlements "$ENTITLEMENTS" --sign - "$APP_BUNDLE"
+    codesign --force --deep --identifier "com.neatmac.app" --entitlements "$ENTITLEMENTS" --sign - "$APP_BUNDLE"
     echo "Signed with ad-hoc signature."
 fi
 

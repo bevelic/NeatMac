@@ -23,7 +23,7 @@ struct SpaceExplorerView: View {
     }
 
     @Bindable var state: AppState
-    @State private var displayMode: DisplayMode = .list
+    @State private var displayMode: DisplayMode = .pie
     @Namespace private var modeNS
     @Environment(\.colorScheme) private var colorScheme
 
@@ -431,6 +431,8 @@ private struct SpacePieChartWorkspace: View {
     let onDelete: (SpaceExplorerEntry) -> Void
 
     @State private var hoveredSliceID: String?
+    @State private var selectedSliceID: String?
+    @State private var hoverFromPie = false
     @State private var revealProgress: Double = 0
     @Environment(\.colorScheme) private var colorScheme
 
@@ -484,9 +486,13 @@ private struct SpacePieChartWorkspace: View {
         }
     }
 
+    private var activeSliceID: String? {
+        hoveredSliceID ?? selectedSliceID
+    }
+
     private var activeSlice: SpacePieSlice? {
-        guard let hoveredSliceID else { return nil }
-        return slices.first { $0.id == hoveredSliceID }
+        guard let activeSliceID else { return nil }
+        return slices.first { $0.id == activeSliceID }
     }
 
     private var animationKey: String {
@@ -506,8 +512,8 @@ private struct SpacePieChartWorkspace: View {
                     // Donut slices
                     ZStack {
                         ForEach(slices) { slice in
-                            let isHovered = hoveredSliceID == slice.id
-                            let isDimmed = hoveredSliceID != nil && !isHovered
+                            let isActive = activeSliceID == slice.id
+                            let isDimmed = activeSliceID != nil && !isActive
                             let animatedStart = slice.startAngle * revealProgress
                             let animatedEnd = slice.endAngle * revealProgress
                             let shape = DonutSliceShape(startAngle: animatedStart, endAngle: animatedEnd, innerRatio: 0.56)
@@ -522,21 +528,22 @@ private struct SpacePieChartWorkspace: View {
                                 )
                                 .overlay(
                                     shape.stroke(
-                                        Color.white.opacity(isHovered ? 0.55 : (colorScheme == .dark ? 0.14 : 0.40)),
-                                        lineWidth: isHovered ? 1.5 : 0.75
+                                        Color.white.opacity(isActive ? 0.65 : (colorScheme == .dark ? 0.14 : 0.40)),
+                                        lineWidth: isActive ? 1.8 : 0.75
                                     )
                                 )
-                                .scaleEffect(isHovered ? 1.045 : 1.0)
-                                .opacity(isDimmed ? 0.45 : 1.0)
+                                .scaleEffect(isActive ? 1.045 : 1.0)
+                                .opacity(isDimmed ? 0.42 : 1.0)
                                 .shadow(
-                                    color: isHovered ? slice.color.opacity(0.45) : Color.black.opacity(0.08),
-                                    radius: isHovered ? 14 : 4,
-                                    y: isHovered ? 4 : 2
+                                    color: isActive ? slice.color.opacity(0.48) : Color.black.opacity(0.08),
+                                    radius: isActive ? 14 : 4,
+                                    y: isActive ? 4 : 2
                                 )
                                 .contentShape(shape)
                                 .onHover { hovering in
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
                                         if hovering {
+                                            hoverFromPie = true
                                             hoveredSliceID = slice.id
                                         } else if hoveredSliceID == slice.id {
                                             hoveredSliceID = nil
@@ -546,6 +553,11 @@ private struct SpacePieChartWorkspace: View {
                                 .onTapGesture {
                                     if let entry = slice.entry, entry.canDrillDown {
                                         onDrillDown(entry)
+                                    } else {
+                                        withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                                            hoverFromPie = true
+                                            selectedSliceID = (selectedSliceID == slice.id) ? nil : slice.id
+                                        }
                                     }
                                 }
                         }
@@ -605,93 +617,122 @@ private struct SpacePieChartWorkspace: View {
             .neatCard(cornerRadius: 16)
 
             // Right: Synchronized Interactive Legend List
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(slices) { slice in
-                        let isHovered = hoveredSliceID == slice.id
-                        HStack(spacing: 11) {
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(slice.color)
-                                .frame(width: 10, height: 28)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(slices) { slice in
+                            let isActive = activeSliceID == slice.id
+                            HStack(spacing: 11) {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(slice.color)
+                                    .frame(width: isActive ? 6 : 4.5, height: 30)
+                                    .shadow(color: isActive ? slice.color.opacity(0.65) : .clear, radius: 5)
 
-                            if let entry = slice.entry {
-                                FileIconView(url: entry.url, size: 24)
-                            } else {
-                                Image(systemName: "ellipsis.circle.fill")
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(slice.color)
-                                    .frame(width: 24)
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(slice.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(1)
-                                    if let entry = slice.entry, entry.canDrillDown {
-                                        NeatBadgePill(text: "\(entry.childCount) 项", color: slice.color)
-                                    }
-                                    Spacer(minLength: 4)
-                                    Text(ByteFormat.string(from: slice.size))
-                                        .font(.subheadline.weight(.bold).monospacedDigit())
-                                        .foregroundStyle(isHovered ? slice.color : .primary)
-                                    Text(String(format: "%.1f%%", slice.fraction * 100))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 44, alignment: .trailing)
+                                if let entry = slice.entry {
+                                    FileIconView(url: entry.url, size: 24)
+                                } else {
+                                    Image(systemName: "ellipsis.circle.fill")
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(slice.color)
+                                        .frame(width: 24)
                                 }
 
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.primary.opacity(0.07))
-                                        Capsule()
-                                            .fill(slice.color)
-                                            .frame(width: max(4, geo.size.width * CGFloat(slice.fraction * revealProgress)))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(slice.title)
+                                            .font(.subheadline.weight(isActive ? .bold : .semibold))
+                                            .foregroundStyle(Color.primary.opacity(isActive ? 1.0 : 0.90))
+                                            .lineLimit(1)
+                                        if let entry = slice.entry, entry.canDrillDown {
+                                            NeatBadgePill(text: "\(entry.childCount) 项", color: slice.color)
+                                        }
+                                        Spacer(minLength: 4)
+                                        Text(ByteFormat.string(from: slice.size))
+                                            .font(.subheadline.weight(.bold).monospacedDigit())
+                                            .foregroundStyle(isActive ? slice.color : .primary)
+                                        Text(String(format: "%.1f%%", slice.fraction * 100))
+                                            .font(.caption.weight(isActive ? .semibold : .regular).monospacedDigit())
+                                            .foregroundStyle(isActive ? slice.color : .secondary)
+                                            .frame(width: 44, alignment: .trailing)
                                     }
-                                }
-                                .frame(height: 4.5)
-                            }
 
-                            if let entry = slice.entry {
-                                HStack(spacing: 2) {
-                                    NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: NeatTheme.brandIndigo) {
-                                        RunningAppController.revealInFinder(entry.url)
-                                    }
-                                    if canDelete(entry) {
-                                        NeatIconActionButton(systemImage: "trash", helpText: "移到废纸篓 / 删除", tint: NeatTheme.brandCoral) {
-                                            onDelete(entry)
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(Color.primary.opacity(0.07))
+                                            Capsule()
+                                                .fill(slice.color)
+                                                .frame(width: max(4, geo.size.width * CGFloat(slice.fraction * revealProgress)))
                                         }
                                     }
-                                    if entry.canDrillDown {
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.bold))
-                                            .foregroundStyle(isHovered ? slice.color : Color.secondary.opacity(0.45))
-                                            .frame(width: 18)
+                                    .frame(height: 4.5)
+                                }
+
+                                if let entry = slice.entry {
+                                    HStack(spacing: 2) {
+                                        NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: NeatTheme.brandIndigo) {
+                                            RunningAppController.revealInFinder(entry.url)
+                                        }
+                                        if canDelete(entry) {
+                                            NeatIconActionButton(systemImage: "trash", helpText: "移到废纸篓 / 删除", tint: NeatTheme.brandCoral) {
+                                                onDelete(entry)
+                                            }
+                                        }
+                                        if entry.canDrillDown {
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(isActive ? slice.color : Color.secondary.opacity(0.45))
+                                                .frame(width: 18)
+                                        }
                                     }
                                 }
                             }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .neatCard(cornerRadius: 12, isHighlighted: isHovered, accent: slice.color)
-                        .contentShape(Rectangle())
-                        .onHover { hovering in
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
-                                if hovering {
-                                    hoveredSliceID = slice.id
-                                } else if hoveredSliceID == slice.id {
-                                    hoveredSliceID = nil
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(isActive ? slice.color.opacity(colorScheme == .dark ? 0.18 : 0.12) : Color.clear)
+                            )
+                            .neatCard(cornerRadius: 12, isHighlighted: isActive, accent: slice.color)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(isActive ? slice.color.opacity(0.75) : Color.clear, lineWidth: 1.5)
+                            )
+                            .scaleEffect(isActive ? 1.008 : 1.0)
+                            .id(slice.id)
+                            .contentShape(Rectangle())
+                            .onHover { hovering in
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                                    if hovering {
+                                        hoverFromPie = false
+                                        hoveredSliceID = slice.id
+                                    } else if hoveredSliceID == slice.id {
+                                        hoveredSliceID = nil
+                                    }
                                 }
                             }
-                        }
-                        .onTapGesture {
-                            if let entry = slice.entry, entry.canDrillDown {
-                                onDrillDown(entry)
+                            .onTapGesture {
+                                if let entry = slice.entry, entry.canDrillDown {
+                                    onDrillDown(entry)
+                                } else {
+                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                                        hoverFromPie = false
+                                        selectedSliceID = (selectedSliceID == slice.id) ? nil : slice.id
+                                    }
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 2)
+                    .padding(.bottom, 16)
                 }
-                .padding(.bottom, 16)
+                .onChange(of: activeSliceID) { _, newID in
+                    if hoverFromPie, let newID {
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            scrollProxy.scrollTo(newID, anchor: .center)
+                        }
+                    }
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -704,6 +745,7 @@ private struct SpacePieChartWorkspace: View {
         }
         .onChange(of: animationKey) { _, _ in
             hoveredSliceID = nil
+            selectedSliceID = nil
             revealProgress = 0
             withAnimation(.spring(response: 0.56, dampingFraction: 0.84)) {
                 revealProgress = 1

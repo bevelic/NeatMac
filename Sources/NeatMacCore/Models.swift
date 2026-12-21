@@ -92,6 +92,7 @@ public struct InstalledApp: Identifiable, Hashable, Sendable {
     public let isSystemApp: Bool
     public let isRunning: Bool
     public let executableName: String?
+    public let installedDate: Date?
 
     public init(
         id: String? = nil,
@@ -102,7 +103,8 @@ public struct InstalledApp: Identifiable, Hashable, Sendable {
         bundleSize: Int64,
         isSystemApp: Bool,
         isRunning: Bool,
-        executableName: String? = nil
+        executableName: String? = nil,
+        installedDate: Date? = nil
     ) {
         self.id = id ?? url.standardizedFileURL.path
         self.name = name
@@ -113,6 +115,7 @@ public struct InstalledApp: Identifiable, Hashable, Sendable {
         self.isSystemApp = isSystemApp
         self.isRunning = isRunning
         self.executableName = executableName
+        self.installedDate = installedDate
     }
 }
 

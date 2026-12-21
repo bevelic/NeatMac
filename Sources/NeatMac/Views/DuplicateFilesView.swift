@@ -79,18 +79,34 @@ struct DuplicateFilesView: View {
                     state.selectedDuplicateIDs = []
                 }
 
-                Picker("最小文件", selection: $state.duplicateMinSize) {
+                NeatDropdownButton(
+                    title: state.duplicateMinSize.title,
+                    icon: "line.3.horizontal.decrease.circle",
+                    iconTint: NeatTheme.accent(for: .duplicates)
+                ) {
                     ForEach(DuplicateMinSize.allCases) { item in
-                        Text(item.title).tag(item)
+                        Button {
+                            state.duplicateMinSize = item
+                        } label: {
+                            HStack {
+                                Text(item.title)
+                                if state.duplicateMinSize == item {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
-                .labelsHidden()
-                .frame(width: 104)
 
                 Spacer()
 
                 if !state.duplicateGroups.isEmpty {
-                    Menu {
+                    NeatDropdownButton(
+                        title: "智能勾选副本",
+                        icon: "wand.and.stars",
+                        iconTint: NeatTheme.accent(for: .duplicates)
+                    ) {
                         Button("每组保留最早文件，勾选其余副本") {
                             withAnimation(NeatTheme.snappySpring) {
                                 state.smartSelectDuplicates(keepOldest: true)
@@ -107,11 +123,7 @@ struct DuplicateFilesView: View {
                                 state.selectedDuplicateIDs.removeAll()
                             }
                         }
-                    } label: {
-                        Label("智能勾选副本", systemImage: "wand.and.stars")
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
                 }
             }
             .padding(.horizontal, 20)

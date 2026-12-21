@@ -160,6 +160,8 @@ public struct AppDiscoveryService: Sendable {
         let isSystem = safetyPolicy.isAppleSystemApp(bundleIdentifier: bundleID, url: standardized)
         let isRunning = !bundleID.isEmpty && runningBundleIDs.contains(bundleID.lowercased())
         let size = includeSize ? FileSizeCalculator.size(of: standardized) : 0
+        let dateVals = try? standardized.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey])
+        let installedDate = dateVals?.addedToDirectoryDate ?? dateVals?.creationDate ?? dateVals?.contentModificationDate
 
         return InstalledApp(
             name: name,
@@ -169,7 +171,8 @@ public struct AppDiscoveryService: Sendable {
             bundleSize: size,
             isSystemApp: isSystem,
             isRunning: isRunning,
-            executableName: executableName
+            executableName: executableName,
+            installedDate: installedDate
         )
     }
 

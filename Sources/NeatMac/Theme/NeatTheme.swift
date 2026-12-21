@@ -129,19 +129,52 @@ public enum AppAccentChoice: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum ToastStylePreset: String, CaseIterable, Identifiable, Sendable {
+    case liquidGlass
+    case tintedPill
+    case elevatedCard
+    case minimal
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .liquidGlass: return L10n.t("液态柔光", "Liquid Glow")
+        case .tintedPill: return L10n.t("语义微彩", "Tinted Pill")
+        case .elevatedCard: return L10n.t("高对比悬浮", "Elevated Card")
+        case .minimal: return L10n.t("极简轻盈", "Minimal")
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .liquidGlass: return L10n.t("通透液态玻璃配柔和光晕，兼顾灵动与醒目", "Translucent liquid glass with balanced luminous presence")
+        case .tintedPill: return L10n.t("轻盈语义微彩胶囊，清晰区分提示类型", "Soft semantic color tint for instant visual clarity")
+        case .elevatedCard: return L10n.t("原生浮层质感配左侧色条，稳重高对比", "Crisp macOS-style floating banner with accent bar")
+        case .minimal: return L10n.t("低调纯净半透明胶囊，最小化视觉打扰", "Subtle, clean frosted pill with minimal distraction")
+        }
+    }
+}
+
 public struct NeatAppearance: Equatable, Sendable {
     public var theme: AppThemePreset = .midnightDark
     public var accentChoice: AppAccentChoice = .dynamic
     public var enableLiquidGlass: Bool = true
+    public var toastStyle: ToastStylePreset = .liquidGlass
+    public var toastDuration: Double = 3.0
 
     public init(
         theme: AppThemePreset = .midnightDark,
         accentChoice: AppAccentChoice = .dynamic,
-        enableLiquidGlass: Bool = true
+        enableLiquidGlass: Bool = true,
+        toastStyle: ToastStylePreset = .liquidGlass,
+        toastDuration: Double = 3.0
     ) {
         self.theme = theme
         self.accentChoice = accentChoice
         self.enableLiquidGlass = enableLiquidGlass
+        self.toastStyle = toastStyle
+        self.toastDuration = toastDuration
     }
 
     public func resolvedAccent(for section: SidebarSection) -> Color {

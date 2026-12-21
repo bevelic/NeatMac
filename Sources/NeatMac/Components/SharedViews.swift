@@ -280,32 +280,141 @@ struct LiquidGlassToastModifier: ViewModifier {
     @Environment(\.neatAppearance) private var appearance
 
     func body(content: Content) -> some View {
+        let style = appearance.toastStyle
+        let effectiveCapsule = isCapsule && style != .elevatedCard
+
         Group {
-            if isCapsule {
-                glassContainer(content, shape: Capsule())
+            if effectiveCapsule {
+                styledContainer(content, shape: Capsule(), style: style)
             } else {
-                glassContainer(content, shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                styledContainer(content, shape: RoundedRectangle(cornerRadius: style == .elevatedCard ? 14 : cornerRadius, style: .continuous), style: style)
             }
         }
         .frame(maxWidth: maxWidth)
     }
 
     @ViewBuilder
-    private func glassContainer<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+    private func styledContainer<S: InsettableShape>(_ content: Content, shape: S, style: ToastStylePreset) -> some View {
+        switch style {
+        case .liquidGlass:
+            liquidGlowSurface(content, shape: shape)
+        case .tintedPill:
+            tintedPillSurface(content, shape: shape)
+        case .elevatedCard:
+            elevatedCardSurface(content, shape: shape)
+        case .minimal:
+            minimalSurface(content, shape: shape)
+        }
+    }
+
+    @ViewBuilder
+    private func liquidGlowSurface<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+        let luminousOverlay = LinearGradient(
+            colors: [
+                Color.white.opacity(colorScheme == .dark ? 0.14 : 0.65),
+                tint.opacity(colorScheme == .dark ? 0.16 : 0.10)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
         #if compiler(>=6.2)
         if appearance.enableLiquidGlass, #available(macOS 26.0, *) {
             content
-                .glassEffect(.regular.tint(tint.opacity(colorScheme == .dark ? 0.16 : 0.10)).interactive(), in: shape)
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12), radius: 16, y: 8)
+                .background(shape.fill(luminousOverlay))
+                .glassEffect(.regular.tint(tint.opacity(colorScheme == .dark ? 0.24 : 0.14)).interactive(), in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.42 : 0.85),
+                                tint.opacity(colorScheme == .dark ? 0.48 : 0.34)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                )
+                .shadow(color: tint.opacity(colorScheme == .dark ? 0.24 : 0.14), radius: 14, y: 6)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 18, y: 8)
         } else {
-            fallbackGlass(content, shape: shape)
+            fallbackGlass(content, shape: shape, tintStrength: colorScheme == .dark ? 0.18 : 0.11, borderBoost: true)
         }
         #else
-        fallbackGlass(content, shape: shape)
+        fallbackGlass(content, shape: shape, tintStrength: colorScheme == .dark ? 0.18 : 0.11, borderBoost: true)
         #endif
     }
 
-    private func fallbackGlass<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+    @ViewBuilder
+    private func tintedPillSurface<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+        let fill = shape
+            .fill(.regularMaterial)
+            .overlay(shape.fill(tint.opacity(colorScheme == .dark ? 0.24 : 0.15)))
+        content
+            .background(fill)
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            tint.opacity(colorScheme == .dark ? 0.62 : 0.48),
+                            Color.white.opacity(colorScheme == .dark ? 0.22 : 0.60)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+            )
+            .shadow(color: tint.opacity(colorScheme == .dark ? 0.28 : 0.16), radius: 14, y: 6)
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.10), radius: 14, y: 6)
+    }
+
+    @ViewBuilder
+    private func elevatedCardSurface<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+        HStack(spacing: 0) {
+            Capsule()
+                .fill(tint)
+                .frame(width: 3.5)
+                .padding(.vertical, 8)
+                .padding(.leading, 7)
+            content
+        }
+        .background {
+            shape
+                .fill(colorScheme == .dark
+                      ? Color(red: 0.16, green: 0.18, blue: 0.23).opacity(0.96)
+                      : Color.white.opacity(0.97))
+        }
+        .overlay(
+            shape.strokeBorder(
+                colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.09),
+                lineWidth: 1
+            )
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.16), radius: 20, y: 10)
+    }
+
+    @ViewBuilder
+    private func minimalSurface<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+        #if compiler(>=6.2)
+        if appearance.enableLiquidGlass, #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: shape)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.26 : 0.08), radius: 12, y: 5)
+        } else {
+            fallbackGlass(content, shape: shape, tintStrength: 0.03, borderBoost: false)
+        }
+        #else
+        fallbackGlass(content, shape: shape, tintStrength: 0.03, borderBoost: false)
+        #endif
+    }
+
+    private func fallbackGlass<S: InsettableShape>(
+        _ content: Content,
+        shape: S,
+        tintStrength: Double,
+        borderBoost: Bool
+    ) -> some View {
         content
             .background {
                 shape
@@ -314,8 +423,8 @@ struct LiquidGlassToastModifier: ViewModifier {
                         shape.fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(colorScheme == .dark ? 0.16 : 0.45),
-                                    tint.opacity(colorScheme == .dark ? 0.11 : 0.06),
+                                    Color.white.opacity(colorScheme == .dark ? (borderBoost ? 0.18 : 0.10) : 0.52),
+                                    tint.opacity(tintStrength),
                                     Color.clear
                                 ],
                                 startPoint: .top,
@@ -328,8 +437,8 @@ struct LiquidGlassToastModifier: ViewModifier {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(colorScheme == .dark ? 0.36 : 0.72),
-                            tint.opacity(colorScheme == .dark ? 0.40 : 0.28),
+                            Color.white.opacity(colorScheme == .dark ? (borderBoost ? 0.38 : 0.22) : 0.78),
+                            tint.opacity(borderBoost ? (colorScheme == .dark ? 0.44 : 0.32) : 0.14),
                             Color.white.opacity(colorScheme == .dark ? 0.10 : 0.25)
                         ],
                         startPoint: .topLeading,
@@ -358,10 +467,11 @@ struct DeletionSummaryBanner: View {
     var onRetryWithAdmin: (() -> Void)? = nil
     let onDismiss: () -> Void
 
-    @State private var remainingSeconds = 5
+    @State private var isHovered = false
+    @Environment(\.neatAppearance) private var appearance
 
     private var summaryTaskKey: String {
-        "\(summary.succeededURLs.count)-\(summary.freedBytes)-\(summary.failures.count)-\(summary.skippedManualURLs.count)-\(summary.usedAdminPrivileges)"
+        "\(summary.succeededURLs.count)-\(summary.freedBytes)-\(summary.failures.count)-\(summary.skippedManualURLs.count)-\(summary.usedAdminPrivileges)-\(appearance.toastDuration)"
     }
 
     var body: some View {
@@ -372,7 +482,7 @@ struct DeletionSummaryBanner: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(tint.opacity(0.18))
+                    .fill(tint.opacity(0.22))
                     .frame(width: 28, height: 28)
                 Image(systemName: isCleanSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 15, weight: .semibold))
@@ -422,32 +532,29 @@ struct DeletionSummaryBanner: View {
                 }
             }
 
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 1, height: 14)
-
-            Text("\(remainingSeconds)s")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: true, vertical: false)
-
             ToastCloseButton(helpText: "关闭提示", action: onDismiss)
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, 8.5)
         .liquidGlassToast(tint: tint, maxWidth: 620, cornerRadius: 18, isCapsule: isSingleLine)
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .task(id: summaryTaskKey) {
-            remainingSeconds = 5
-            for remaining in stride(from: 4, through: 0, by: -1) {
-                try? await Task.sleep(for: .seconds(1))
+            // Keep warning summaries with retry buttons visible slightly longer
+            let duration = summary.permissionBlockedURLs.isEmpty
+                ? appearance.toastDuration
+                : max(appearance.toastDuration, 6.0)
+            var elapsed: Double = 0
+            while elapsed < duration {
+                try? await Task.sleep(for: .milliseconds(200))
                 if Task.isCancelled { return }
-                if remaining == 0 {
-                    onDismiss()
-                } else {
-                    remainingSeconds = remaining
+                if !isHovered {
+                    elapsed += 0.2
                 }
             }
+            onDismiss()
         }
     }
 }
@@ -489,6 +596,86 @@ struct FloatingBottomDock<Content: View>: View {
     }
 }
 
+/// Modern native macOS dropdown button with visible button surface, hover feedback,
+/// and consistent chevron indicator — replacing legacy blue NSPopUpButton arrows
+/// and borderless bare-text Menu labels.
+struct NeatDropdownButton<MenuContent: View>: View {
+    let title: String
+    var icon: String? = nil
+    var iconTint: Color = .secondary
+    var compact: Bool = false
+    var maxTitleWidth: CGFloat? = nil
+    var expandToFill: Bool = false
+    var helpText: String? = nil
+    @ViewBuilder let menuContent: () -> MenuContent
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Menu {
+            menuContent()
+        } label: {
+            HStack(spacing: compact ? 5 : 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                        .foregroundStyle(isEnabled ? iconTint : Color.secondary.opacity(0.5))
+                }
+                Text(title)
+                    .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                    .foregroundStyle(isEnabled ? .primary : .tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
+                if expandToFill {
+                    Spacer(minLength: 4)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
+                    .foregroundStyle(isHovered ? .primary : .secondary)
+            }
+            .padding(.horizontal, compact ? 9 : 11)
+            .padding(.vertical, compact ? 5 : 6.5)
+            .frame(maxWidth: expandToFill ? .infinity : nil, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: !expandToFill, vertical: true)
+        .background {
+            RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous)
+                .fill(
+                    isHovered
+                        ? (colorScheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
+                        : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.88))
+                )
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(colorScheme == .dark ? (isHovered ? 0.24 : 0.14) : 0.90),
+                            Color.primary.opacity(colorScheme == .dark ? 0.08 : (isHovered ? 0.15 : 0.10))
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.9
+                )
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.045), radius: 3, y: 1)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+        .help(helpText ?? "")
+    }
+}
+
 /// Reusable quick-select dropdown for common macOS folders + external volumes + custom NSOpenPanel picker.
 struct QuickFolderMenuButton: View {
     struct FolderPreset: Identifiable, Hashable {
@@ -502,8 +689,6 @@ struct QuickFolderMenuButton: View {
     let accent: Color
     var panelTitle: String = "选择扫描目录"
     let onSelect: (URL) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
 
     private static func commonPresets() -> [FolderPreset] {
         let fm = FileManager.default
@@ -575,7 +760,12 @@ struct QuickFolderMenuButton: View {
         let volumes = Self.externalVolumes()
         let currentPath = currentURL.standardizedFileURL.path
 
-        Menu {
+        NeatDropdownButton(
+            title: currentDisplayName,
+            icon: "folder.fill",
+            iconTint: accent,
+            helpText: currentURL.path
+        ) {
             Section(L10n.t("常用目录", "Common Folders")) {
                 ForEach(presets) { preset in
                     Button {
@@ -617,32 +807,7 @@ struct QuickFolderMenuButton: View {
             } label: {
                 Label(L10n.t("选择任意目录…", "Choose Custom Folder…"), systemImage: "folder.badge.plus")
             }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(accent)
-                Text(currentDisplayName)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6.5)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.045))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-            )
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize(horizontal: true, vertical: false)
-        .help(currentURL.path)
     }
 
     private func chooseCustomDirectory() {

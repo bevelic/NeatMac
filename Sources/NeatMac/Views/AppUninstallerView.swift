@@ -77,14 +77,29 @@ struct AppUninstallerView: View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                 )
 
-                Picker("排序", selection: $state.appSortOrder) {
+                NeatDropdownButton(
+                    title: state.appSortOrder.rawValue,
+                    icon: "arrow.up.arrow.down",
+                    iconTint: NeatTheme.brandIndigo,
+                    compact: true,
+                    expandToFill: true
+                ) {
                     ForEach(AppSortOrder.allCases) { order in
-                        Text(order.rawValue).tag(order)
+                        Button {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.appSortOrder = order
+                            }
+                        } label: {
+                            HStack {
+                                Text(order.rawValue)
+                                if state.appSortOrder == order {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     }
                 }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 14)
             .padding(.top, 18)
@@ -114,7 +129,8 @@ struct AppUninstallerView: View {
                         ForEach(state.filteredInstalledApps) { app in
                             AppListRow(
                                 app: app,
-                                isSelected: state.selectedAppID == app.id
+                                isSelected: state.selectedAppID == app.id,
+                                showInstallDate: state.appSortOrder == .installedNewest || state.appSortOrder == .installedOldest
                             ) {
                                 Task { await state.selectApp(app) }
                             }
@@ -177,10 +193,17 @@ struct AppUninstallerView: View {
 private struct AppListRow: View {
     let app: InstalledApp
     let isSelected: Bool
+    var showInstallDate: Bool = false
     let action: () -> Void
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
+
+    private static let installDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
 
     var body: some View {
         Button(action: action) {
@@ -218,9 +241,16 @@ private struct AppListRow: View {
 
                 Spacer(minLength: 4)
 
-                Text(ByteFormat.string(from: app.bundleSize))
-                    .font(.caption.weight(.medium).monospacedDigit())
-                    .foregroundStyle(isSelected ? NeatTheme.brandIndigo : .secondary)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(ByteFormat.string(from: app.bundleSize))
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(isSelected ? NeatTheme.brandIndigo : .secondary)
+                    if showInstallDate, let date = app.installedDate {
+                        Text(Self.installDateFormatter.string(from: date))
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7.5)
