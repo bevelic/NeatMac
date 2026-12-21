@@ -27,9 +27,9 @@ struct NeatMacApp: App {
     var body: some Scene {
         Window("NeatMac", id: "main") {
             ContentView(state: appState)
-                .frame(minWidth: 1000, minHeight: 650)
+                .frame(minWidth: 1180, minHeight: 740)
         }
-        .defaultSize(width: 1160, height: 740)
+        .defaultSize(width: 1260, height: 780)
         .windowStyle(.hiddenTitleBar)
 
         MenuBarExtra("NeatMac", systemImage: appState.isTrashMonitorEnabled ? "sparkles" : "sparkle") {

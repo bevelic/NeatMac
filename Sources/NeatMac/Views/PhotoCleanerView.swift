@@ -568,6 +568,7 @@ struct PhotoCleanerView: View {
                             // Right: Group Comparison Workspace
                             if let activeGroup = state.selectedPhotoGroup {
                                 groupDetailPane(activeGroup)
+                                    .frame(minWidth: 0, maxWidth: .infinity)
                             } else {
                                 Text(L10n.t("请在左侧选择一组相似照片", "Select a similar group on the left"))
                                     .foregroundStyle(.secondary)
@@ -639,12 +640,12 @@ struct PhotoCleanerView: View {
                             state.ignorePhotoGroupPermanently(group)
                         }
                     } label: {
-                        Label(L10n.t("全留·不再提示", "Keep All"), systemImage: "checkmark.shield")
+                        Label(L10n.t("不再提示", "Ignore Group"), systemImage: "checkmark.shield")
                             .lineLimit(1)
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
                     .fixedSize(horizontal: true, vertical: false)
-                    .help(L10n.t("人工确认这组照片都保留（如证件正反面），以后重新扫描不再提示", "Confirm keeping all photos in this group — won't reappear on future scans"))
+                    .help(L10n.t("本组照片全部保留且下次不再扫描提示；若勾选删除部分并保留多张，清理后也会自动不再提示", "Keep all photos in this group and hide from future scans; partially deleted groups also auto-ignore kept photos"))
 
                     Button {
                         Task { await state.analyzeSinglePhotoGroup(group, forceReanalyze: true) }

@@ -1609,13 +1609,30 @@ public final class AppState {
         screenshotPhotos.removeAll { removedIDs.contains($0.id) }
         blurryPhotos.removeAll { removedIDs.contains($0.id) }
         largeVideoItems.removeAll { removedIDs.contains($0.id) }
+
+        var autoIgnoredCount = 0
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+
         similarPhotoGroups = similarPhotoGroups.compactMap { group in
+            let deletedInGroup = group.photos.filter { removedIDs.contains($0.id) }
+            guard !deletedInGroup.isEmpty else { return group }
+
             let remaining = group.photos.filter { !removedIDs.contains($0.id) }
-            guard remaining.count >= 2 else { return nil }
-            var updated = group
-            updated.photos = remaining
-            return updated
+            if remaining.count >= 2 {
+                // User manually reviewed this group, deleted part of it, and intentionally kept >= 2 photos.
+                // Persist the remaining subset so future scans will not resurface these kept photos again.
+                let title = "\(remaining.count) 张已保留（\(formatter.string(from: group.captureDate))）"
+                photoIgnoredStore.ignoreGroup(photoIDs: remaining.map(\.id), displayTitle: title)
+                autoIgnoredCount += 1
+            }
+            return nil
         }
+
+        if autoIgnoredCount > 0 {
+            ignoredPhotoGroups = photoIgnoredStore.allIgnoredGroups()
+        }
+
         if let current = selectedPhotoGroupID,
            !similarPhotoGroups.contains(where: { $0.id == current }) {
             selectedPhotoGroupID = similarPhotoGroups.first?.id
