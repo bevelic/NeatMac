@@ -2,8 +2,8 @@
 
 **简体中文** | [English](README_EN.md)
 
-[![CI](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml/badge.svg)](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml)
-[![Release](https://github.com/lvshp/NeatMac/actions/workflows/release.yml/badge.svg)](https://github.com/lvshp/NeatMac/releases)
+[![CI](https://github.com/bevelic/NeatMac/actions/workflows/ci.yml/badge.svg)](https://github.com/bevelic/NeatMac/actions/workflows/ci.yml)
+[![Release](https://github.com/bevelic/NeatMac/actions/workflows/release.yml/badge.svg)](https://github.com/bevelic/NeatMac/releases)
 
 原生 macOS 清理与卸载工具（SwiftUI + AppKit），轻量、快速、安全。
 

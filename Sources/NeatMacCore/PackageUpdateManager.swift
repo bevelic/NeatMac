@@ -736,7 +736,7 @@ public struct PackageUpdateManager: Sendable {
         guard let url = URL(string: "https://crates.io/api/v1/crates/\(crateName)") else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
-        req.setValue("NeatMac/1.3 (https://github.com/lvshp/NeatMac)", forHTTPHeaderField: "User-Agent")
+        req.setValue("NeatMac/1.4 (https://github.com/bevelic/NeatMac)", forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await URLSession.shared.data(for: req),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let crate = obj["crate"] as? [String: Any] else { return nil }

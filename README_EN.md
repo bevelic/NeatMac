@@ -2,8 +2,8 @@
 
 [简体中文](README.md) | **English**
 
-[![CI](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml/badge.svg)](https://github.com/lvshp/NeatMac/actions/workflows/ci.yml)
-[![Release](https://github.com/lvshp/NeatMac/actions/workflows/release.yml/badge.svg)](https://github.com/lvshp/NeatMac/releases)
+[![CI](https://github.com/bevelic/NeatMac/actions/workflows/ci.yml/badge.svg)](https://github.com/bevelic/NeatMac/actions/workflows/ci.yml)
+[![Release](https://github.com/bevelic/NeatMac/actions/workflows/release.yml/badge.svg)](https://github.com/bevelic/NeatMac/releases)
 
 A native macOS cleaner, uninstaller, and AI photo organizer built with SwiftUI + AppKit — lightweight, fast, and safety-first.
 

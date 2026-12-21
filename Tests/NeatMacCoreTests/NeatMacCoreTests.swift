@@ -478,7 +478,7 @@ struct NeatMacCoreTests {
           "tag_name": "v1.1.0",
           "name": "NeatMac v1.1.0",
           "body": "Added auto-update support.",
-          "html_url": "https://github.com/lvshp/NeatMac/releases/tag/v1.1.0",
+          "html_url": "https://github.com/bevelic/NeatMac/releases/tag/v1.1.0",
           "published_at": "2026-12-17T02:00:00Z",
           "draft": false,
           "assets": [
@@ -488,7 +488,7 @@ struct NeatMacCoreTests {
         }
         """.data(using: .utf8)!
 
-        let checker = UpdateChecker(repository: "lvshp/NeatMac")
+        let checker = UpdateChecker(repository: "bevelic/NeatMac")
         let outcome = checker.parseReleaseJSON(data: json, currentVersion: "1.0.0")
         if case .updateAvailable(let info) = outcome {
             #expect(info.version == "1.1.0")

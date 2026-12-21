@@ -70,7 +70,7 @@ public struct SemanticVersion: Comparable, Hashable, Sendable {
 public struct UpdateChecker: Sendable {
     public let repository: String
 
-    public init(repository: String = "lvshp/NeatMac") {
+    public init(repository: String = "bevelic/NeatMac") {
         self.repository = repository
     }
 
