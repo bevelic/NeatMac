@@ -214,7 +214,7 @@ struct PhotoCleanerView: View {
 
     private var controlsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
                 // Source Switcher
                 Picker("照片来源", selection: $state.photoSourceType) {
                     ForEach(PhotoSourceType.allCases) { source in
@@ -223,24 +223,36 @@ struct PhotoCleanerView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 178)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos || state.isAnalyzingPhotosWithAI)
 
                 if state.photoSourceType == .localFolder {
                     Button {
                         chooseFolder()
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: "folder.fill")
+                                .font(.caption)
                                 .foregroundStyle(accent)
                             Text(folderTitle)
+                                .font(.caption.weight(.medium))
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")
-                                .font(.caption2)
+                                .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                        )
                     }
-                    .buttonStyle(NeatSecondaryButtonStyle())
+                    .buttonStyle(.plain)
                     .fixedSize(horizontal: true, vertical: false)
                     .disabled(state.isScanningPhotos)
                 } else {
@@ -251,7 +263,8 @@ struct PhotoCleanerView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 104)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: 168, alignment: .leading)
                     .disabled(state.isScanningPhotos)
                 }
 
@@ -261,7 +274,7 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 84)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos)
 
                 Picker("相似度", selection: $state.photoScanOptions.similarityPreset) {
@@ -270,7 +283,7 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 114)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos)
 
                 Picker("时间窗口", selection: $state.photoScanOptions.timeWindow) {
@@ -279,8 +292,13 @@ struct PhotoCleanerView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 96)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isScanningPhotos)
+
+                Rectangle()
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(width: 1, height: 16)
+                    .padding(.horizontal, 2)
 
                 if !state.similarPhotoGroups.isEmpty {
                     Toggle(L10n.t("仅未析", "Unanalyzed"), isOn: $filterUnanalyzedOnly)
@@ -305,6 +323,7 @@ struct PhotoCleanerView: View {
                         }
                     } label: {
                         Label(L10n.t("智能勾选", "Smart Select"), systemImage: "wand.and.stars")
+                            .font(.caption.weight(.medium))
                             .lineLimit(1)
                     }
                     .menuStyle(.borderlessButton)
@@ -318,8 +337,18 @@ struct PhotoCleanerView: View {
                     Label(count > 0 ? "已忽略 (\(count))" : "已忽略", systemImage: "eye.slash")
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                        )
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
+                .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
                 .help("查看或恢复已标记为「不再提示」的照片组")
 
@@ -329,13 +358,24 @@ struct PhotoCleanerView: View {
                     Label("清缓存", systemImage: "trash")
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                        )
                 }
-                .buttonStyle(NeatSecondaryButtonStyle())
+                .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
                 .disabled(state.isAnalyzingPhotosWithAI)
                 .help("清空本地 AI 选片分析缓存，下次分析将重新请求大模型")
             }
             .padding(.horizontal, 18)
+            .padding(.vertical, 2)
         }
         .padding(.bottom, 10)
     }
@@ -343,10 +383,10 @@ struct PhotoCleanerView: View {
     // MARK: - Banners
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             ZStack {
                 Circle()
-                    .fill(NeatTheme.brandCoral.opacity(0.2))
+                    .fill(NeatTheme.brandCoral.opacity(0.20))
                     .frame(width: 24, height: 24)
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -365,29 +405,24 @@ struct PhotoCleanerView: View {
                 .buttonStyle(NeatSecondaryButtonStyle())
                 .fixedSize(horizontal: true, vertical: false)
             }
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 13)
+                .padding(.leading, 2)
             Text("\(errorBannerRemainingSeconds)s")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-            NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .secondary) {
-                state.photoErrorMessage = nil
+                .fixedSize(horizontal: true, vertical: false)
+            ToastCloseButton(helpText: "关闭") {
+                withAnimation(NeatTheme.snappySpring) {
+                    state.photoErrorMessage = nil
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(maxWidth: 520)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(NeatTheme.brandCoral.opacity(0.10))
-                )
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(NeatTheme.brandCoral.opacity(0.45), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.24), radius: 18, y: 8)
+        .padding(.leading, 11)
+        .padding(.trailing, 9)
+        .padding(.vertical, 7.5)
+        .liquidGlassToast(tint: NeatTheme.brandCoral, maxWidth: 540, isCapsule: true)
         .task(id: message) {
             errorBannerRemainingSeconds = 5
             for remaining in stride(from: 4, through: 0, by: -1) {

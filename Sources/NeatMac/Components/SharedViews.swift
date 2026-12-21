@@ -229,6 +229,129 @@ struct ScannedFileRow: View {
     }
 }
 
+struct ToastCloseButton: View {
+    var helpText: String = "关闭"
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(
+                        isHovered
+                            ? (colorScheme == .dark ? Color.white.opacity(0.24) : Color.black.opacity(0.14))
+                            : (colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
+                    )
+                Circle()
+                    .strokeBorder(
+                        colorScheme == .dark
+                            ? Color.white.opacity(isHovered ? 0.34 : 0.16)
+                            : Color.black.opacity(isHovered ? 0.18 : 0.08),
+                        lineWidth: 0.75
+                    )
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(isHovered ? .primary : .secondary)
+            }
+            .frame(width: 22, height: 22)
+            .contentShape(Circle())
+            .scaleEffect(isHovered ? 1.06 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+    }
+}
+
+struct LiquidGlassToastModifier: ViewModifier {
+    var tint: Color = NeatTheme.brandCyan
+    var maxWidth: CGFloat = 540
+    var cornerRadius: CGFloat = 22
+    var isCapsule: Bool = false
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        Group {
+            if isCapsule {
+                glassContainer(content, shape: Capsule())
+            } else {
+                glassContainer(content, shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            }
+        }
+        .frame(maxWidth: maxWidth)
+    }
+
+    @ViewBuilder
+    private func glassContainer<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(tint.opacity(colorScheme == .dark ? 0.16 : 0.10)).interactive(), in: shape)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12), radius: 16, y: 8)
+        } else {
+            fallbackGlass(content, shape: shape)
+        }
+        #else
+        fallbackGlass(content, shape: shape)
+        #endif
+    }
+
+    private func fallbackGlass<S: InsettableShape>(_ content: Content, shape: S) -> some View {
+        content
+            .background {
+                shape
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(colorScheme == .dark ? 0.16 : 0.45),
+                                    tint.opacity(colorScheme == .dark ? 0.11 : 0.06),
+                                    Color.clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    )
+            }
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(colorScheme == .dark ? 0.36 : 0.72),
+                            tint.opacity(colorScheme == .dark ? 0.40 : 0.28),
+                            Color.white.opacity(colorScheme == .dark ? 0.10 : 0.25)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+            )
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14), radius: 18, y: 8)
+    }
+}
+
+extension View {
+    func liquidGlassToast(
+        tint: Color = NeatTheme.brandCyan,
+        maxWidth: CGFloat = 540,
+        cornerRadius: CGFloat = 20,
+        isCapsule: Bool = false
+    ) -> some View {
+        modifier(LiquidGlassToastModifier(tint: tint, maxWidth: maxWidth, cornerRadius: cornerRadius, isCapsule: isCapsule))
+    }
+}
+
 struct DeletionSummaryBanner: View {
     let summary: DeletionSummary
     var onRetryWithAdmin: (() -> Void)? = nil
@@ -243,14 +366,15 @@ struct DeletionSummaryBanner: View {
     var body: some View {
         let isCleanSuccess = summary.failures.isEmpty
         let tint = isCleanSuccess ? NeatTheme.brandEmerald : NeatTheme.brandAmber
+        let isSingleLine = summary.failures.isEmpty && summary.skippedManualURLs.isEmpty
 
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(tint.opacity(0.16))
-                    .frame(width: 32, height: 32)
+                    .fill(tint.opacity(0.18))
+                    .frame(width: 28, height: 28)
                 Image(systemName: isCleanSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 16))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(tint)
             }
 
@@ -259,6 +383,7 @@ struct DeletionSummaryBanner: View {
                     let actionText = summary.mode == .moveToTrash ? "已移到废纸篓" : "已永久删除"
                     Text("\(actionText) \(summary.succeededURLs.count) 项，成功释放 \(ByteFormat.string(from: summary.freedBytes))")
                         .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                     if summary.usedAdminPrivileges {
                         NeatBadgePill(text: "已使用管理员权限", color: NeatTheme.brandIndigo, icon: "key.fill")
                     }
@@ -269,11 +394,13 @@ struct DeletionSummaryBanner: View {
                         .font(.caption)
                         .foregroundStyle(NeatTheme.brandAmber)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if !summary.skippedManualURLs.isEmpty {
                     Text("已跳过 \(summary.skippedManualURLs.count) 个需手动处理的系统级文件。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -294,33 +421,21 @@ struct DeletionSummaryBanner: View {
                 }
             }
 
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 14)
+
             Text("\(remainingSeconds)s")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
 
-            NeatIconActionButton(
-                systemImage: "xmark",
-                helpText: "关闭提示",
-                tint: .secondary,
-                action: onDismiss
-            )
+            ToastCloseButton(helpText: "关闭提示", action: onDismiss)
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 10)
-        .frame(maxWidth: 580)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(tint.opacity(0.08))
-                )
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(tint.opacity(0.45), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.24), radius: 18, y: 8)
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .padding(.vertical, 8)
+        .liquidGlassToast(tint: tint, maxWidth: 620, cornerRadius: 18, isCapsule: isSingleLine)
         .task(id: summaryTaskKey) {
             remainingSeconds = 5
             for remaining in stride(from: 4, through: 0, by: -1) {

@@ -312,45 +312,37 @@ struct ContentView: View {
     }
 
     private func statusToast(_ status: String) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             ZStack {
                 Circle()
-                    .fill(NeatTheme.brandCyan.opacity(0.2))
+                    .fill(NeatTheme.brandCyan.opacity(0.20))
                     .frame(width: 24, height: 24)
                 Image(systemName: "info.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(NeatTheme.brandCyan)
             }
             Text(status)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 13)
+                .padding(.leading, 2)
             Text("\(statusToastRemainingSeconds)s")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-            NeatIconActionButton(systemImage: "xmark", helpText: "关闭", tint: .secondary) {
+                .fixedSize(horizontal: true, vertical: false)
+            ToastCloseButton(helpText: "关闭") {
                 withAnimation(NeatTheme.snappySpring) {
                     state.statusMessage = nil
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(maxWidth: 480)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(NeatTheme.brandCyan.opacity(colorScheme == .dark ? 0.10 : 0.06))
-                )
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(NeatTheme.brandCyan.opacity(0.45), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 18, y: 8)
+        .padding(.leading, 11)
+        .padding(.trailing, 9)
+        .padding(.vertical, 7.5)
+        .liquidGlassToast(tint: NeatTheme.brandCyan, maxWidth: 520, isCapsule: true)
         .task(id: status) {
             statusToastRemainingSeconds = 5
             for remaining in stride(from: 4, through: 0, by: -1) {

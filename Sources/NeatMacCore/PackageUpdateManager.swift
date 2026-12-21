@@ -17,7 +17,7 @@ public enum PackageEcosystem: String, CaseIterable, Identifiable, Codable, Senda
 
     public var title: String {
         switch self {
-        case .homebrew: return "Homebrew（应用与工具）"
+        case .homebrew: return "Homebrew"
         case .npm: return "npm"
         case .pnpm: return "pnpm"
         case .yarn: return "Yarn"
