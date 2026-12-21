@@ -6,6 +6,7 @@ struct PackageUpdatesView: View {
     @State private var searchQuery = ""
     @State private var showIgnoredSheet = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.neatAppearance) private var appearance
 
     private let accent = NeatTheme.accent(for: .packageUpdates)
     private let gradient = NeatTheme.gradient(for: .packageUpdates)
@@ -94,21 +95,81 @@ struct PackageUpdatesView: View {
             .padding(.top, 16)
             .padding(.bottom, 10)
 
-            // Controls bar: Ecosystem Dropdown + Search
+            // Bar 1: Search bar
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                TextField("搜索包名、应用名或生态", text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.subheadline)
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(appearance.theme.inputFillColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1)
+            )
+            .padding(.horizontal, 18)
+            .padding(.bottom, 10)
+
+            // Bar 2: Installed ecosystems quick pills (left) + Fixed-width ecosystem dropdown (far right)
             HStack(spacing: 10) {
+                if !state.installedEcosystems.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ecosystemChip(title: "全部", count: state.totalOutdatedPackageCount, isSelected: state.selectedPackageEcosystem == nil) {
+                                withAnimation(NeatTheme.snappySpring) {
+                                    state.selectedPackageEcosystem = nil
+                                }
+                            }
+
+                            ForEach(PackageEcosystem.allCases.filter { state.installedEcosystems[$0] != nil }) { eco in
+                                let count = state.packageScanResults[eco]?.items.filter { !state.ignoredPackageUpdateStore.isIgnored($0) }.count ?? 0
+                                ecosystemChip(title: eco.title, count: count, icon: eco.systemImage, isSelected: state.selectedPackageEcosystem == eco) {
+                                    withAnimation(NeatTheme.snappySpring) {
+                                        state.selectedPackageEcosystem = (state.selectedPackageEcosystem == eco) ? nil : eco
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text("支持 Homebrew、npm、pnpm、Yarn、Bun、pip、uv、Poetry、Conda、Cargo、RubyGems")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+
                 let selectedEcoTitle: String = {
                     if let eco = state.selectedPackageEcosystem {
                         let count = state.packageScanResults[eco]?.items.filter { !state.ignoredPackageUpdateStore.isIgnored($0) }.count ?? 0
-                        return count > 0 ? "\(eco.title) · \(count) 项更新" : eco.title
+                        return count > 0 ? "\(eco.title) (\(count))" : eco.title
                     }
-                    return "全部已安装生态 (\(state.installedEcosystems.count))"
+                    let installedCount = state.installedEcosystems.count
+                    return installedCount > 0 ? "全部生态 (\(installedCount))" : "全部生态"
                 }()
 
                 NeatDropdownButton(
                     title: selectedEcoTitle,
                     icon: state.selectedPackageEcosystem?.systemImage ?? "shippingbox.fill",
                     iconTint: accent,
-                    maxTitleWidth: 220
+                    expandToFill: true
                 ) {
                     Button {
                         withAnimation(NeatTheme.snappySpring) {
@@ -144,61 +205,10 @@ struct PackageUpdatesView: View {
                         }
                     }
                 }
-
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    TextField("搜索包名、应用名或生态", text: $searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                    if !searchQuery.isEmpty {
-                        Button {
-                            searchQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.88))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                )
+                .frame(width: 164)
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 10)
-
-            // Installed ecosystems quick pills
-            if !state.installedEcosystems.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        ecosystemChip(title: "全部", count: state.totalOutdatedPackageCount, isSelected: state.selectedPackageEcosystem == nil) {
-                            withAnimation(NeatTheme.snappySpring) {
-                                state.selectedPackageEcosystem = nil
-                            }
-                        }
-
-                        ForEach(PackageEcosystem.allCases.filter { state.installedEcosystems[$0] != nil }) { eco in
-                            let count = state.packageScanResults[eco]?.items.filter { !state.ignoredPackageUpdateStore.isIgnored($0) }.count ?? 0
-                            ecosystemChip(title: eco.title, count: count, icon: eco.systemImage, isSelected: state.selectedPackageEcosystem == eco) {
-                                withAnimation(NeatTheme.snappySpring) {
-                                    state.selectedPackageEcosystem = (state.selectedPackageEcosystem == eco) ? nil : eco
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 10)
-                }
-            }
 
             // Batch upgrade live progress banner
             if state.isUpgradingAllPackages && state.batchUpgradeTotal > 0 {

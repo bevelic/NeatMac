@@ -628,11 +628,21 @@ struct NeatDropdownButton<MenuContent: View>: View {
                     .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
                     .foregroundStyle(isEnabled ? iconTint : Color.secondary.opacity(0.45))
             }
-            Text(title)
-                .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
-                .foregroundStyle(isEnabled ? .primary : .tertiary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if let maxTitleWidth, !expandToFill {
+                MaxWidthFittingLayout(maxWidth: maxTitleWidth) {
+                    Text(title)
+                        .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                        .foregroundStyle(isEnabled ? .primary : .tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            } else {
+                Text(title)
+                    .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                    .foregroundStyle(isEnabled ? .primary : .tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             if showProBadge {
                 NeatProBadge()
             }
@@ -668,13 +678,27 @@ struct NeatDropdownButton<MenuContent: View>: View {
             .menuIndicator(.hidden)
         }
         .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .frame(maxWidth: (!expandToFill && maxTitleWidth != nil) ? (maxTitleWidth! + 96) : nil)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 isHovered = hovering
             }
         }
         .help(helpText ?? "")
+    }
+}
+
+/// Caps a subview's width at `maxWidth` while hugging smaller intrinsic widths without greedy expansion.
+private struct MaxWidthFittingLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let clampedWidth = min(proposal.width ?? maxWidth, maxWidth)
+        return subview.sizeThatFits(ProposedViewSize(width: clampedWidth, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

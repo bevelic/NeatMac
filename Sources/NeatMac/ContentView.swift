@@ -6,6 +6,8 @@ struct ContentView: View {
     @Bindable var state: AppState
     @State private var isWindowDropTargeted = false
     @State private var isToastHovered = false
+    @State private var expandedGroup: SidebarSection.Group = .apps
+    @State private var hoveredGroup: SidebarSection.Group? = nil
     @Namespace private var sidebarNS
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.neatAppearance) private var appearance
@@ -118,6 +120,13 @@ struct ContentView: View {
         .task {
             await state.checkForUpdates(manual: false)
         }
+        .onChange(of: state.selectedSection) { _, newSection in
+            if let parent = newSection.parentGroup, expandedGroup != parent {
+                withAnimation(NeatTheme.snappySpring) {
+                    expandedGroup = parent
+                }
+            }
+        }
         .id(state.appLanguage)
     }
 
@@ -151,28 +160,42 @@ struct ContentView: View {
             .padding(.top, 38)
             .padding(.bottom, 20)
 
-            // Grouped Navigation items
+            // Pinned Overview + Single-Expand Accordion Groups
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(SidebarSection.Group.allCases) { group in
-                        VStack(alignment: .leading, spacing: 3) {
-                            if group != .maintenance {
-                                Text(group.localizedTitle)
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.bottom, 2)
-                            }
-                            ForEach(group.sections) { section in
-                                SidebarItemButton(
-                                    section: section,
-                                    isSelected: state.selectedSection == section,
-                                    badgeText: sidebarBadge(for: section),
-                                    namespace: sidebarNS
-                                ) {
-                                    withAnimation(NeatTheme.snappySpring) {
-                                        state.selectedSection = section
-                                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    // Primary-level Overview (same visual weight as top-level groups)
+                    SidebarItemButton(
+                        section: .overview,
+                        isSelected: state.selectedSection == .overview,
+                        badgeText: nil,
+                        namespace: sidebarNS,
+                        style: .primary
+                    ) {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.selectedSection = .overview
+                        }
+                    }
+
+                    Divider()
+                        .opacity(0.28)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+
+                    // Collapsible accordion groups (strictly 1 group expanded at all times)
+                    // with Photo Cleaner elevated as a standalone top-level flagship entry right after Cleanup
+                    ForEach(SidebarSection.Group.collapsibleGroups) { group in
+                        sidebarAccordionGroup(group)
+
+                        if group == .cleanup {
+                            SidebarItemButton(
+                                section: .photoCleaner,
+                                isSelected: state.selectedSection == .photoCleaner,
+                                badgeText: sidebarBadge(for: .photoCleaner),
+                                namespace: sidebarNS,
+                                style: .primary
+                            ) {
+                                withAnimation(NeatTheme.snappySpring) {
+                                    state.selectedSection = .photoCleaner
                                 }
                             }
                         }
@@ -182,41 +205,25 @@ struct ContentView: View {
                 .padding(.bottom, 8)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
-            // Bottom trash monitor + safety cards
+            // Bottom Pinned Settings + Version Footer
             VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle()
-                            .fill((state.isTrashMonitorEnabled ? NeatTheme.brandCyan : Color.secondary).opacity(0.16))
-                            .frame(width: 24, height: 24)
-                        Image(systemName: "trash.slash.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(state.isTrashMonitorEnabled ? NeatTheme.brandCyan : .secondary)
+                Divider()
+                    .opacity(0.28)
+                    .padding(.horizontal, 6)
+
+                SidebarItemButton(
+                    section: .settings,
+                    isSelected: state.selectedSection == .settings,
+                    badgeText: (!state.fullDiskAccessStatus.isGranted || !state.photoLibraryAuthStatus.canReadPhotos) ? "!" : nil,
+                    namespace: sidebarNS,
+                    style: .primary
+                ) {
+                    withAnimation(NeatTheme.snappySpring) {
+                        state.selectedSection = .settings
                     }
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(L10n.t("废纸篓监控", "Trash Monitor"))
-                            .font(.caption.weight(.semibold))
-                        Text(state.isTrashMonitorEnabled ? L10n.t("移入废纸篓自动提醒", "Alerts on app trash") : L10n.t("已暂停监控", "Paused"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Toggle("", isOn: $state.isTrashMonitorEnabled)
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
                 }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
-                )
-
 
                 // Version & Update Check Pill
                 if let update = state.availableUpdate {
@@ -270,10 +277,175 @@ struct ContentView: View {
                     .padding(.top, 2)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 12)
         }
         .background(.ultraThinMaterial)
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private func sidebarAccordionGroup(_ group: SidebarSection.Group) -> some View {
+        let isExpanded = expandedGroup == group
+        let hasSelectedChild = group.sections.contains(state.selectedSection)
+        let summaryBadge = collapsedGroupSummary(for: group)
+        let groupAccent = appearance.resolvedAccent(for: group.sections.first ?? .overview)
+        let groupGradient = NeatTheme.gradient(for: group.sections.first ?? .overview)
+
+        VStack(alignment: .leading, spacing: 4) {
+            // Level-1 Group Header
+            Button {
+                let target = (expandedGroup == group) ? nextAccordionGroup(after: group) : group
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    expandedGroup = target
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                            .fill(
+                                isExpanded
+                                    ? AnyShapeStyle(groupGradient)
+                                    : AnyShapeStyle(groupAccent.opacity(colorScheme == .dark ? 0.16 : 0.13))
+                            )
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                    .strokeBorder(
+                                        Color.white.opacity(isExpanded ? 0.28 : (colorScheme == .dark ? 0.08 : 0.35)),
+                                        lineWidth: 0.75
+                                    )
+                            )
+                            .shadow(color: isExpanded ? groupAccent.opacity(0.32) : .clear, radius: 5, y: 2)
+
+                        Image(systemName: group.systemImage)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isExpanded ? .white : groupAccent)
+                    }
+
+                    Text(group.localizedTitle)
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundStyle(
+                            isExpanded
+                                ? groupAccent
+                                : (hasSelectedChild ? Color.primary : Color.primary.opacity(0.84))
+                        )
+
+                    if !isExpanded && hasSelectedChild {
+                        Circle()
+                            .fill(groupAccent)
+                            .frame(width: 5.5, height: 5.5)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if !isExpanded, let summaryBadge {
+                        Text(summaryBadge)
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule()
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                            )
+                    }
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(isExpanded ? groupAccent : Color.secondary.opacity(0.65))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background {
+                    if hoveredGroup == group && !isExpanded {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.04))
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.14)) {
+                    hoveredGroup = hovering ? group : (hoveredGroup == group ? nil : hoveredGroup)
+                }
+            }
+
+            // Level-2 Child Items (aligned with subtle vertical guide rail beneath parent icon)
+            if isExpanded {
+                HStack(alignment: .top, spacing: 0) {
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    groupAccent.opacity(colorScheme == .dark ? 0.36 : 0.30),
+                                    groupAccent.opacity(colorScheme == .dark ? 0.10 : 0.08)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 1.5)
+                        .padding(.leading, 23)
+                        .padding(.trailing, 11)
+                        .padding(.vertical, 6)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(group.sections) { section in
+                            SidebarItemButton(
+                                section: section,
+                                isSelected: state.selectedSection == section,
+                                badgeText: sidebarBadge(for: section),
+                                namespace: sidebarNS,
+                                style: .secondary
+                            ) {
+                                withAnimation(NeatTheme.snappySpring) {
+                                    state.selectedSection = section
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private func nextAccordionGroup(after current: SidebarSection.Group) -> SidebarSection.Group {
+        let groups = SidebarSection.Group.collapsibleGroups
+        guard let idx = groups.firstIndex(of: current), groups.count > 1 else {
+            return current
+        }
+        return idx + 1 < groups.count ? groups[idx + 1] : groups[idx - 1]
+    }
+
+    private func collapsedGroupSummary(for group: SidebarSection.Group) -> String? {
+        switch group {
+        case .apps:
+            if state.totalOutdatedPackageCount > 0 {
+                return "\(state.totalOutdatedPackageCount) 可更新"
+            }
+            return nil
+        case .cleanup:
+            let totalBytes = (state.hasScannedJunk ? state.totalJunkSize : 0)
+                + (state.hasScannedLargeFiles ? state.totalLargeFileSize : 0)
+                + (state.hasScannedDuplicates ? state.totalDuplicateReclaimableSize : 0)
+                + (state.hasScannedDevJunk ? state.totalDevJunkSize : 0)
+            if totalBytes > 0 {
+                return ByteFormat.string(from: totalBytes)
+            }
+            return nil
+        case .tools:
+            if state.hasScannedStartupItems, !state.startupItems.isEmpty {
+                return "\(state.startupItems.count)"
+            }
+            return nil
+        case .maintenance:
+            return nil
+        }
     }
 
     private func sidebarBadge(for section: SidebarSection) -> String? {
@@ -429,10 +601,16 @@ struct ContentView: View {
 }
 
 private struct SidebarItemButton: View {
+    enum Style {
+        case primary
+        case secondary
+    }
+
     let section: SidebarSection
     let isSelected: Bool
     let badgeText: String?
     let namespace: Namespace.ID
+    var style: Style = .primary
     let action: () -> Void
 
     @State private var isHovered = false
@@ -441,23 +619,51 @@ private struct SidebarItemButton: View {
 
     var body: some View {
         let accent = appearance.resolvedAccent(for: section)
+        let isPrimary = (style == .primary)
+        let cornerRadius: CGFloat = isPrimary ? 11 : 9
 
         Button(action: action) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .fill(isSelected ? AnyShapeStyle(NeatTheme.gradient(for: section)) : AnyShapeStyle(accent.opacity(0.14)))
-                        .frame(width: 26, height: 26)
-                        .shadow(color: isSelected ? accent.opacity(0.35) : .clear, radius: 4, y: 2)
+            HStack(spacing: isPrimary ? 10 : 8.5) {
+                if isPrimary {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                            .fill(
+                                isSelected
+                                    ? AnyShapeStyle(NeatTheme.gradient(for: section))
+                                    : AnyShapeStyle(accent.opacity(colorScheme == .dark ? 0.18 : 0.14))
+                            )
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                    .strokeBorder(
+                                        Color.white.opacity(isSelected ? 0.28 : (colorScheme == .dark ? 0.08 : 0.35)),
+                                        lineWidth: 0.75
+                                    )
+                            )
+                            .shadow(color: isSelected ? accent.opacity(0.35) : .clear, radius: 5, y: 2)
 
+                        Image(systemName: section.systemImage)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isSelected ? .white : accent)
+                    }
+                } else {
                     Image(systemName: section.systemImage)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(isSelected ? .white : accent)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? accent : accent.opacity(colorScheme == .dark ? 0.78 : 0.85))
+                        .frame(width: 18, height: 18)
                 }
 
                 Text(section.localizedTitle)
-                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .font(
+                        isPrimary
+                            ? .system(size: 14.5, weight: .bold)
+                            : .system(size: 12.5, weight: isSelected ? .semibold : .medium)
+                    )
+                    .foregroundStyle(
+                        isPrimary
+                            ? (isSelected ? accent : Color.primary.opacity(0.88))
+                            : (isSelected ? Color.primary : Color.secondary)
+                    )
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -479,34 +685,38 @@ private struct SidebarItemButton: View {
                         .layoutPriority(1)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7.5)
+            .padding(.horizontal, isPrimary ? 10 : 9)
+            .padding(.vertical, isPrimary ? 7 : 6.5)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.88))
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.88))
+                        .neatLiquidGlass(
+                            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+                            tint: accent.opacity(colorScheme == .dark ? 0.08 : 0.05)
+                        )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                                 .strokeBorder(
                                     LinearGradient(
                                         colors: [
-                                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.80),
-                                            accent.opacity(0.30)
+                                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.82),
+                                            accent.opacity(colorScheme == .dark ? 0.30 : 0.22)
                                         ],
                                         startPoint: .top,
                                         endPoint: .bottom
                                     ),
-                                    lineWidth: 1
+                                    lineWidth: 0.85
                                 )
                         )
-                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06), radius: 6, y: 2)
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.20 : 0.06), radius: 5, y: 2)
                         .matchedGeometryEffect(id: "sidebarActivePill", in: namespace)
                 } else if isHovered {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
                 }
             }
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering in

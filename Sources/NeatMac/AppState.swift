@@ -73,14 +73,34 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
             }
         }
 
+        public var systemImage: String {
+            switch self {
+            case .maintenance: return "gauge.with.dots.needle.33percent"
+            case .apps: return "square.grid.2x2.fill"
+            case .cleanup: return "wand.and.stars"
+            case .tools: return "wrench.and.screwdriver.fill"
+            }
+        }
+
         public var sections: [SidebarSection] {
             switch self {
             case .maintenance: return [.overview]
             case .apps: return [.uninstaller, .packageUpdates, .leftovers]
-            case .cleanup: return [.systemJunk, .developerCleaner, .largeFiles, .photoCleaner]
-            case .tools: return [.spaceExplorer, .duplicates, .startupItems, .exclusions, .settings]
+            case .cleanup: return [.systemJunk, .largeFiles, .duplicates, .developerCleaner]
+            case .tools: return [.spaceExplorer, .startupItems, .exclusions]
             }
         }
+
+        public static var collapsibleGroups: [Group] {
+            [.apps, .cleanup, .tools]
+        }
+    }
+
+    public var parentGroup: Group? {
+        for group in Group.collapsibleGroups where group.sections.contains(self) {
+            return group
+        }
+        return nil
     }
 }
 

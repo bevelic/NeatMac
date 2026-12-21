@@ -36,6 +36,18 @@ struct NeatMacApp: App {
         }
         .defaultSize(width: 1280, height: 780)
         .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(L10n.t("设置…", "Settings…")) {
+                    withAnimation(NeatTheme.snappySpring) {
+                        appState.selectedSection = .settings
+                    }
+                    openWindow(id: "main")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
 
         MenuBarExtra("NeatMac", systemImage: appState.isTrashMonitorEnabled ? "sparkles" : "sparkle") {
             MenuBarWidgetView(
