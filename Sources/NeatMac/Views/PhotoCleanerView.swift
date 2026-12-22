@@ -1427,49 +1427,63 @@ private struct PhotoComparisonCard: View {
                     }
                 }
                 .overlay(alignment: .top) {
-                    // Top badges
-                    HStack(spacing: 6) {
-                        Text("#\(index)")
-                            .font(.caption2.weight(.bold).monospacedDigit())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
-                            .background(.ultraThinMaterial, in: Capsule())
+                    // Top badges: left (#index + best tag), right (score + optional compare badge stacked neatly)
+                    HStack(alignment: .top, spacing: 6) {
+                        HStack(spacing: 5) {
+                            Text("#\(index)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(.ultraThinMaterial, in: Capsule())
 
-                        if isAIBest {
-                            Label("AI 最佳", systemImage: "sparkles")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(NeatTheme.brandEmerald, in: Capsule())
-                        } else if isLocalBest {
-                            Label("清晰度优先", systemImage: "camera.aperture")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(NeatTheme.brandBlue, in: Capsule())
+                            if isAIBest {
+                                Label("AI 最佳", systemImage: "sparkles")
+                                    .font(.caption2.weight(.bold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(NeatTheme.brandEmerald, in: Capsule())
+                            } else if isLocalBest {
+                                Label("清晰度优先", systemImage: "camera.aperture")
+                                    .font(.caption2.weight(.semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(NeatTheme.brandBlue, in: Capsule())
+                            }
                         }
 
                         Spacer(minLength: 4)
 
-                        if let compareOrder {
-                            Label("对比 #\(compareOrder)", systemImage: "checkmark.circle.fill")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(accent, in: Capsule())
-                                .shadow(color: accent.opacity(0.45), radius: 4, y: 1)
-                        }
+                        VStack(alignment: .trailing, spacing: 5) {
+                            if let score = evaluation?.score {
+                                Text("\(Int(score.rounded())) 分")
+                                    .font(.caption2.weight(.bold).monospacedDigit())
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(score >= 80 ? NeatTheme.brandEmerald : (score >= 60 ? NeatTheme.brandAmber : NeatTheme.brandCoral), in: Capsule())
+                            }
 
-                        if let score = evaluation?.score {
-                            Text("\(Int(score.rounded())) 分")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(score >= 80 ? NeatTheme.brandEmerald : (score >= 60 ? NeatTheme.brandAmber : NeatTheme.brandCoral), in: Capsule())
+                            if let compareOrder {
+                                Label("对比 #\(compareOrder)", systemImage: "checkmark.circle.fill")
+                                    .font(.caption2.weight(.bold).monospacedDigit())
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(accent, in: Capsule())
+                                    .shadow(color: accent.opacity(0.45), radius: 4, y: 1)
+                            }
                         }
                     }
                     .padding(8)
