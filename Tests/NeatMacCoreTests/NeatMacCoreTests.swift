@@ -677,4 +677,62 @@ struct NeatMacCoreTests {
         #expect(!deactivated.isActivated)
         #expect(deactivated.maskedKey == nil)
     }
+
+    @Test("AlipayNowPayService device identity, entitlement expiry, and client cache work cleanly")
+    func testAlipayNowPayService() {
+        let h1 = DeviceIdentityProvider.hashBuyerID(raw: "test-mac-uuid-001")
+        let h2 = DeviceIdentityProvider.hashBuyerID(raw: "test-mac-uuid-001")
+        let h3 = DeviceIdentityProvider.hashBuyerID(raw: "test-mac-uuid-002")
+        #expect(h1 == h2)
+        #expect(h1 != h3)
+        #expect(h1.hasPrefix("nm_mac_"))
+
+        let lifetime = NowPayEntitlementState(
+            decision: .allow,
+            hasActivePro: true,
+            activePlan: "lifetime",
+            activeProductId: "np_d_life",
+            validUntil: nil
+        )
+        #expect(lifetime.isCurrentlyValid)
+
+        let futureISO = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+        let validDuration = NowPayEntitlementState(
+            decision: .allow,
+            hasActivePro: true,
+            activePlan: "duration",
+            activeProductId: "np_d_dur",
+            validUntil: futureISO
+        )
+        #expect(validDuration.isCurrentlyValid)
+
+        let pastISO = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600))
+        let expiredDuration = NowPayEntitlementState(
+            decision: .allow,
+            hasActivePro: true,
+            activePlan: "duration",
+            activeProductId: "np_d_dur",
+            validUntil: pastISO
+        )
+        #expect(!expiredDuration.isCurrentlyValid)
+
+        let suiteName = "com.neatmac.tests.nowpay.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let client = AlipayNowPayClient(defaults: defaults)
+        #expect(client.serverBaseURL == AlipayNowPayClient.defaultBaseURL)
+        client.serverBaseURL = "https://pay.bevelic.com/"
+        #expect(client.serverBaseURL == "https://pay.bevelic.com")
+
+        client.saveCachedEntitlement(lifetime)
+        #expect(client.loadCachedEntitlement() == lifetime)
+        client.clearCachedEntitlement()
+        #expect(!client.loadCachedEntitlement().isCurrentlyValid)
+
+        let r1 = AlipayNowPayClient.makeIdempotentRequestNo(prefix: "buy")
+        let r2 = AlipayNowPayClient.makeIdempotentRequestNo(prefix: "buy")
+        #expect(r1.hasPrefix("buy_"))
+        #expect(r1 != r2)
+    }
 }

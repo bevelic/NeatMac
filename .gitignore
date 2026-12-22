@@ -8,3 +8,5 @@ dmg_stage/
 *.xcworkspace
 xcuserdata/
 SPEC.md
+server/nowpay/.env
+server/nowpay/.mock-state.json

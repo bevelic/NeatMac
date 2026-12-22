@@ -12,6 +12,11 @@ public enum AppIconPreset: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
+    /// Classic Indigo is free forever; the other 5 curated icon styles require NeatMac Pro.
+    public var isProExclusive: Bool {
+        self != .classic
+    }
+
     public var title: String {
         switch self {
         case .classic: return L10n.t("经典星耀", "Classic Indigo")

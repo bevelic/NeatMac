@@ -1,0 +1,15 @@
+name = "neatmac-nowpay-direct"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+NOWPAY_MODE = "live"
+NOWPAY_MAX_DEVICES = "3"
+NOWPAY_LIFETIME_PRODUCT_ID = "DIRECT_f539e176c3c939e7bf89a8d592f52e78"
+NOWPAY_DURATION_PRODUCT_ID = "DIRECT_0daad976734d3920845577adfcbf7276"
+
+# Set secrets via CLI before deploying:
+#   npx wrangler secret put ALIPAY_APP_ID
+#   npx wrangler secret put ALIPAY_PRIVATE_KEY
+#   npx wrangler secret put ALIPAY_PUBLIC_KEY

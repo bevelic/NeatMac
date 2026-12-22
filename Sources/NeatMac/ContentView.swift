@@ -147,7 +147,7 @@ struct ContentView: View {
                     HStack(spacing: 5) {
                         Text("NeatMac")
                             .font(.system(size: 16, weight: .bold, design: .rounded))
-                        if state.proLicenseState.isActivated {
+                        if state.hasProEntitlement {
                             NeatProBadge()
                         }
                     }

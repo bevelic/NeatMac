@@ -178,9 +178,46 @@ public final class AppState {
         }
     }
 
-    // Pro License state (trial preview phase: all features remain unlocked)
+    // Pro License & Alipay NowPay Direct state
     public let proLicenseManager = ProLicenseManager()
     public var proLicenseState: ProLicenseState
+
+    public let nowPayClient = AlipayNowPayClient()
+    public let nowPayDeviceID: String
+    public let nowPayDeviceName: String
+    public var nowPayAccountIdentifier: String {
+        didSet {
+            let trimmed = nowPayAccountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(trimmed, forKey: Self.nowPayAccountKey)
+        }
+    }
+    /// Active `external_buyer_id`: uses the shared account ID when configured (supports up to 3 Macs),
+    /// otherwise falls back to this Mac's hardware UUID for zero-login checkout.
+    public var nowPayBuyerID: String {
+        let trimmed = nowPayAccountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nowPayDeviceID : DeviceIdentityProvider.accountBuyerID(from: trimmed)
+    }
+    public var nowPayServerBaseURL: String {
+        didSet {
+            nowPayClient.serverBaseURL = nowPayServerBaseURL
+        }
+    }
+    public var nowPayMode: String = "live"
+    public var nowPayProducts: [NowPayProductInfo] = []
+    public var nowPayEntitlement: NowPayEntitlementState
+    public var lastNowPayOrder: NowPayPurchaseOrder?
+    public var nowPayErrorMessage: String?
+    public var isLoadingNowPayProducts = false
+    public var isConsultingNowPay = false
+    public var isCreatingNowPayOrder = false
+    public var pendingAppIconPresetAfterPurchase: AppIconPreset?
+
+    private static let nowPayAccountKey = "NeatMac.nowPay.accountIdentifier"
+
+    /// Unified Pro entitlement: active Alipay NowPay Direct purchase (lifetime or valid duration) OR activated key.
+    public var hasProEntitlement: Bool {
+        nowPayEntitlement.isCurrentlyValid || proLicenseState.isActivated
+    }
 
     public var neatAppearance: NeatAppearance {
         NeatAppearance(
@@ -459,14 +496,22 @@ public final class AppState {
         let savedDuration = UserDefaults.standard.double(forKey: Self.toastDurationKey)
         self.toastDurationSeconds = savedDuration >= 1.5 ? savedDuration : 3.0
 
+        let initialLicense = proLicenseManager.currentState()
+        let initialEntitlement = nowPayClient.loadCachedEntitlement()
+        self.proLicenseState = initialLicense
+        self.nowPayDeviceID = DeviceIdentityProvider.stableBuyerID()
+        self.nowPayDeviceName = DeviceIdentityProvider.currentDeviceName()
+        self.nowPayAccountIdentifier = UserDefaults.standard.string(forKey: Self.nowPayAccountKey) ?? ""
+        self.nowPayServerBaseURL = nowPayClient.serverBaseURL
+        self.nowPayEntitlement = initialEntitlement
+
         if let rawIcon = UserDefaults.standard.string(forKey: Self.appIconPresetKey),
-           let iconPreset = AppIconPreset(rawValue: rawIcon) {
+           let iconPreset = AppIconPreset(rawValue: rawIcon),
+           (!iconPreset.isProExclusive || initialEntitlement.isCurrentlyValid || initialLicense.isActivated) {
             self.appIconPreset = iconPreset
         } else {
             self.appIconPreset = .classic
         }
-
-        self.proLicenseState = proLicenseManager.currentState()
 
         if UserDefaults.standard.object(forKey: Self.trashMonitorKey) == nil {
             self.isTrashMonitorEnabled = true
@@ -1893,7 +1938,158 @@ public final class AppState {
 
     public func deactivateProLicense() {
         proLicenseState = proLicenseManager.deactivate()
-        statusMessage = L10n.t("已退出 Pro 激活状态（试运行期间仍可免费体验全部特性）", "Pro license deactivated (all features remain free during trial preview)")
+        if !hasProEntitlement && appIconPreset.isProExclusive {
+            appIconPreset = .classic
+        }
+        statusMessage = L10n.t("已退出激活码状态", "License key deactivated")
+    }
+
+    // MARK: - App Icon Entitlement Gate & Alipay NowPay Direct
+
+    /// Attempts to switch the App Icon. Returns `true` if allowed and applied;
+    /// returns `false` if the icon requires Pro entitlement (caller should direct user to Pro tab).
+    @discardableResult
+    public func selectAppIcon(_ preset: AppIconPreset) -> Bool {
+        if preset.isProExclusive && !hasProEntitlement {
+            pendingAppIconPresetAfterPurchase = preset
+            statusMessage = L10n.t(
+                "「\(preset.title)」为 Pro 个性图标，请先通过支付宝即刻收解锁 Pro 权益",
+                "\(preset.title) is a Pro icon. Unlock NeatMac Pro via Alipay NowPay first."
+            )
+            return false
+        }
+        pendingAppIconPresetAfterPurchase = nil
+        appIconPreset = preset
+        statusMessage = L10n.t("已切换应用图标为「\(preset.title)」", "App icon changed to \(preset.title)")
+        return true
+    }
+
+    public func refreshNowPayProducts() async {
+        guard !isLoadingNowPayProducts else { return }
+        isLoadingNowPayProducts = true
+        nowPayErrorMessage = nil
+        defer { isLoadingNowPayProducts = false }
+        do {
+            let res = try await nowPayClient.fetchProducts()
+            nowPayMode = res.mode
+            nowPayProducts = res.products
+        } catch {
+            nowPayErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func consultNowPayEntitlement(withRetry: Bool = false) async {
+        guard !isConsultingNowPay else { return }
+        isConsultingNowPay = true
+        nowPayErrorMessage = nil
+        defer { isConsultingNowPay = false }
+        do {
+            let result: NowPayEntitlementState
+            if withRetry {
+                result = try await nowPayClient.consultEntitlementWithRetry(
+                    externalBuyerId: nowPayBuyerID,
+                    deviceId: nowPayDeviceID,
+                    deviceName: nowPayDeviceName
+                )
+            } else {
+                result = try await nowPayClient.consultEntitlement(
+                    externalBuyerId: nowPayBuyerID,
+                    deviceId: nowPayDeviceID,
+                    deviceName: nowPayDeviceName
+                )
+            }
+            nowPayEntitlement = result
+            nowPayMode = result.mode
+
+            if result.deviceLimitExceeded == true {
+                statusMessage = result.error ?? L10n.t("已达到最多 3 台设备上限，请先解绑旧设备后再试", "Reached 3-device limit; unbind an older Mac first")
+            } else if result.isCurrentlyValid {
+                if let pendingIcon = pendingAppIconPresetAfterPurchase {
+                    pendingAppIconPresetAfterPurchase = nil
+                    appIconPreset = pendingIcon
+                    statusMessage = L10n.t("支付宝权益校验通过，已自动切换为「\(pendingIcon.title)」图标！", "Alipay Pro verified! Switched to \(pendingIcon.title) icon.")
+                } else {
+                    statusMessage = L10n.t("支付宝即刻收权益校验通过，Pro 权益已生效", "Alipay NowPay entitlement verified — Pro is active")
+                }
+            } else if withRetry {
+                statusMessage = L10n.t("暂未检测到已支付订单，如刚付款请稍候几秒再试", "No paid entitlement detected yet; if you just paid, retry in a few seconds")
+            }
+        } catch {
+            nowPayErrorMessage = error.localizedDescription
+            statusMessage = L10n.t("权益校验失败：\(error.localizedDescription)", "Entitlement check failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func unbindNowPayDevice(deviceId: String) async {
+        do {
+            _ = try await nowPayClient.unbindDevice(externalBuyerId: nowPayBuyerID, deviceId: deviceId)
+            if deviceId == nowPayDeviceID {
+                nowPayClient.clearCachedEntitlement()
+                nowPayEntitlement = .inactive
+                if !hasProEntitlement && appIconPreset.isProExclusive {
+                    appIconPreset = .classic
+                }
+            }
+            statusMessage = L10n.t("已解绑该设备席位", "Device seat unbound")
+            await consultNowPayEntitlement(withRetry: false)
+        } catch {
+            statusMessage = L10n.t("解绑设备失败：\(error.localizedDescription)", "Failed to unbind device: \(error.localizedDescription)")
+        }
+    }
+
+    public func startNowPayPurchase(product: NowPayProductInfo, skuId: String? = nil) async {
+        guard !isCreatingNowPayOrder else { return }
+        isCreatingNowPayOrder = true
+        nowPayErrorMessage = nil
+        defer { isCreatingNowPayOrder = false }
+        do {
+            let order = try await nowPayClient.createPurchase(
+                outProductId: product.outProductId,
+                skuId: skuId,
+                externalBuyerId: nowPayBuyerID
+            )
+            lastNowPayOrder = order
+            nowPayMode = order.mode
+            if let url = URL(string: order.purchaseUrl) {
+                NSWorkspace.shared.open(url)
+                statusMessage = L10n.t(
+                    "已在浏览器打开支付宝收银台，支付完成后请点击「我已完成支付 · 校验权益」",
+                    "Opened Alipay checkout in your browser. Click Verify Entitlement after paying."
+                )
+            }
+        } catch {
+            nowPayErrorMessage = error.localizedDescription
+            statusMessage = L10n.t("创建购买订单失败：\(error.localizedDescription)", "Failed to create order: \(error.localizedDescription)")
+        }
+    }
+
+    /// Reserved quota balance query (`quota.query`) for future pay-per-use AI/credit packs.
+    public func queryNowPayQuota(outProductId: String) async throws -> NowPayQuotaBalance {
+        try await nowPayClient.queryQuota(outProductId: outProductId, externalBuyerId: nowPayBuyerID)
+    }
+
+    /// Reserved idempotent quota verification (`quota.verify`) with recovery (`quota.refresh`) on demand.
+    public func verifyNowPayQuota(
+        outProductId: String,
+        quantity: Int = 1,
+        scene: String = "default",
+        outRequestNo: String = AlipayNowPayClient.makeIdempotentRequestNo(prefix: "use")
+    ) async throws -> NowPayQuotaVerifyResult {
+        try await nowPayClient.verifyQuota(
+            outRequestNo: outRequestNo,
+            outProductId: outProductId,
+            externalBuyerId: nowPayBuyerID,
+            quantity: quantity,
+            scene: scene
+        )
+    }
+
+    public func refreshNowPayQuota(outRequestNo: String, outProductId: String) async throws -> NowPayQuotaVerifyResult {
+        try await nowPayClient.refreshQuota(
+            outRequestNo: outRequestNo,
+            outProductId: outProductId,
+            externalBuyerId: nowPayBuyerID
+        )
     }
 
     public var visiblePackageUpdates: [PackageUpdateItem] {
