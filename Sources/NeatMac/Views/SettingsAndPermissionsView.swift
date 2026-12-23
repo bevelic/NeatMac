@@ -893,134 +893,119 @@ struct SettingsAndPermissionsView: View {
             endPoint: .bottomTrailing
         )
 
-        return VStack(alignment: .leading, spacing: 16) {
-            // Contextual banner when redirected from a locked App Icon
-            if !hasPro, let pendingIcon = state.pendingAppIconPresetAfterPurchase {
-                HStack(spacing: 12) {
-                    Image(nsImage: AppIconManager.previewImage(for: pendingIcon))
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 36, height: 36)
-                        .shadow(color: Color.black.opacity(0.22), radius: 4, y: 2)
+        return VStack(alignment: .leading, spacing: 14) {
+            // Unified Status Banner (cleanly embeds pending-icon context without double stacked boxes)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(hasPro ? goldGradient : alipayGradient)
+                            .frame(width: 44, height: 44)
+                            .shadow(color: (hasPro ? NeatTheme.brandAmber : NeatTheme.brandBlue).opacity(0.32), radius: 8, y: 3)
+                        if !hasPro, let pendingIcon = state.pendingAppIconPresetAfterPurchase {
+                            Image(nsImage: AppIconManager.previewImage(for: pendingIcon))
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 44, height: 44)
+                        } else {
+                            Image(systemName: hasPro ? "crown.fill" : "sparkles")
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.t("解锁后将自动切换为「\(pendingIcon.title)」图标", "Will automatically switch to \(pendingIcon.title) once unlocked"))
-                            .font(.subheadline.weight(.semibold))
-                        Text(L10n.t("选择下方任意方案通过支付宝扫码付款，付款后自动生效。", "Pick any plan below and scan with Alipay to unlock immediately."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(hasPro
+                                 ? L10n.t("NeatMac Pro 已解锁", "NeatMac Pro Unlocked")
+                                 : (state.pendingAppIconPresetAfterPurchase != nil
+                                    ? L10n.t("解锁后将自动切换为「\(state.pendingAppIconPresetAfterPurchase!.title)」图标", "Will switch to \(state.pendingAppIconPresetAfterPurchase!.title) once unlocked")
+                                    : L10n.t("升级 NeatMac Pro", "Upgrade to NeatMac Pro")))
+                                .font(.headline)
+                            NeatProBadge()
+                        }
+
+                        if nowPay.isCurrentlyValid {
+                            let planLabel = nowPay.activePlan == "lifetime"
+                                ? L10n.t("终身版 · 最多支持 3 台 Mac", "Lifetime · Up to 3 Macs")
+                                : L10n.t("订阅版 · 有效期至 \(nowPay.formattedValidUntil ?? "—")", "Subscription · Valid until \(nowPay.formattedValidUntil ?? "—")")
+                            Text(planLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else if license.isActivated {
+                            let planTitle = license.plan?.displayTitle ?? "Pro"
+                            let expirySuffix: String = {
+                                if let exp = license.expiresAt {
+                                    let df = DateFormatter()
+                                    df.dateFormat = "yyyy-MM-dd"
+                                    return " · 有效期至 \(df.string(from: exp))"
+                                }
+                                return " · 永久有效"
+                            }()
+                            Text(L10n.t("\(planTitle)\(expirySuffix) · 授权码 \(license.maskedKey ?? "••••")", "\(planTitle)\(expirySuffix) · Key \(license.maskedKey ?? "••••")"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(L10n.t("当前仅个性应用图标需要 Pro，其余清理与工具功能均免费使用。", "Only custom app icons require Pro right now; all cleaning and utility tools remain free."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        HStack(spacing: 6) {
+                            Text(L10n.t("设备 ID：", "Device ID:"))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            Text(state.nowPayBuyerID)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(state.nowPayBuyerID, forType: .string)
+                                state.statusMessage = L10n.t("已复制设备 ID", "Copied Device ID")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(L10n.t("复制设备 ID", "Copy Device ID"))
+                        }
+                        .padding(.top, 1)
                     }
 
                     Spacer()
 
-                    Button {
-                        withAnimation(NeatTheme.snappySpring) {
-                            state.pendingAppIconPresetAfterPurchase = nil
-                        }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(12)
-                .neatCard(cornerRadius: 12, isHighlighted: true, accent: NeatTheme.brandBlue)
-            }
-
-            // Status Banner
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(hasPro ? goldGradient : alipayGradient)
-                        .frame(width: 46, height: 46)
-                        .shadow(color: (hasPro ? NeatTheme.brandAmber : NeatTheme.brandBlue).opacity(0.35), radius: 10, y: 4)
-                    Image(systemName: hasPro ? "crown.fill" : "sparkles")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(hasPro
-                             ? L10n.t("NeatMac Pro 已解锁", "NeatMac Pro Unlocked")
-                             : L10n.t("升级 NeatMac Pro", "Upgrade to NeatMac Pro"))
-                            .font(.headline)
-                        NeatProBadge()
-                    }
-
-                    if nowPay.isCurrentlyValid {
-                        let planLabel = nowPay.activePlan == "lifetime"
-                            ? L10n.t("终身版 · 最多支持 3 台 Mac", "Lifetime · Up to 3 Macs")
-                            : L10n.t("订阅版 · 有效期至 \(nowPay.formattedValidUntil ?? "—")", "Subscription · Valid until \(nowPay.formattedValidUntil ?? "—")")
-                        Text(planLabel)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if license.isActivated {
-                        let dateText = license.activatedAt.map { Self.dateFormatter.string(from: $0) } ?? ""
-                        Text(L10n.t("激活码：\(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · 激活于 \(dateText)")", "Key: \(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · Activated \(dateText)")"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(L10n.t("当前仅个性应用图标需要 Pro，其余清理与工具功能均免费使用。", "Only custom app icons require Pro right now; all cleaning and utility tools remain free."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    HStack(spacing: 6) {
-                        Text(L10n.t("设备 ID：", "Device ID:"))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                        Text(state.nowPayBuyerID)
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .trailing, spacing: 6) {
                         Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(state.nowPayBuyerID, forType: .string)
-                            state.statusMessage = L10n.t("已复制设备 ID", "Copied Device ID")
+                            Task { await state.consultNowPayEntitlement(withRetry: true) }
                         } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help(L10n.t("复制设备 ID", "Copy Device ID"))
-                    }
-                    .padding(.top, 2)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 6) {
-                    Button {
-                        Task { await state.consultNowPayEntitlement(withRetry: true) }
-                    } label: {
-                        HStack(spacing: 5) {
-                            if state.isConsultingNowPay {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            Text(state.lastNowPayOrder != nil && !hasPro
-                                 ? L10n.t("我已完成支付", "Verify Payment")
-                                 : L10n.t("刷新状态", "Refresh"))
-                        }
-                    }
-                    .buttonStyle(NeatSecondaryButtonStyle())
-                    .disabled(state.isConsultingNowPay)
-
-                    if license.isActivated {
-                        Button(L10n.t("退出激活码", "Deactivate")) {
-                            withAnimation(NeatTheme.snappySpring) {
-                                state.deactivateProLicense()
-                                licenseInput = ""
+                            HStack(spacing: 5) {
+                                if state.isConsultingNowPay {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                Text(state.lastNowPayOrder != nil && !hasPro
+                                     ? L10n.t("我已完成支付", "Verify Payment")
+                                     : L10n.t("刷新状态", "Refresh"))
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .buttonStyle(.plain)
+                        .buttonStyle(NeatSecondaryButtonStyle())
+                        .disabled(state.isConsultingNowPay)
+
+                        if license.isActivated {
+                            Button(L10n.t("退出授权码", "Deactivate")) {
+                                withAnimation(NeatTheme.snappySpring) {
+                                    state.deactivateProLicense()
+                                    licenseInput = ""
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
@@ -1096,11 +1081,12 @@ struct SettingsAndPermissionsView: View {
                     .padding(14)
                     .neatCard(cornerRadius: 14)
                 } else {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(state.nowPayProducts.filter { $0.plan != "quota" }) { product in
                             nowPayProductCard(product, alipayGradient: alipayGradient)
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
 
                 // Multi-Device Sharing & Seat Management (Max 3 Macs)
@@ -1273,7 +1259,7 @@ struct SettingsAndPermissionsView: View {
                     Text(product.title)
                         .font(.subheadline.weight(.bold))
                         .lineLimit(1)
-                    Text(isLifetime ? L10n.t("一次买断 · 永久有效", "One-time purchase · Lifetime") : L10n.t("按月或按年订阅", "Monthly or annual pass"))
+                    Text(isLifetime ? L10n.t("一次买断 · 永久有效", "One-time purchase · Lifetime") : L10n.t("按需选择周期 · 到期不自动扣费", "Flexible duration · No auto-renewal"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -1283,20 +1269,47 @@ struct SettingsAndPermissionsView: View {
                 }
             }
 
+            if isLifetime {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label(L10n.t("一次付费，永久解锁全部 Pro 权益", "Pay once, unlock Pro forever"), systemImage: "checkmark.circle.fill")
+                    Label(L10n.t("最多支持 3 台 Mac 同时使用", "Use across up to 3 Macs"), systemImage: "checkmark.circle.fill")
+                    Label(L10n.t("包含后续全部 Pro 版本更新", "Includes future Pro updates"), systemImage: "checkmark.circle.fill")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 2)
+            }
+
+            Spacer(minLength: 0)
+
             VStack(spacing: 6) {
                 ForEach(product.skus) { sku in
                     let displaySkuTitle: String = {
+                        // Prefer exact Alipay SKU title + duration whenever provided by Alipay
                         if !sku.title.hasPrefix("档位 ") {
+                            if let dur = sku.durationLabel, !dur.isEmpty, !sku.title.contains(dur) {
+                                return "\(sku.title)（\(dur)）"
+                            }
                             return sku.title
                         }
                         if isLifetime {
                             return L10n.t("终身买断（最多 3 台 Mac）", "Lifetime · Up to 3 Macs")
                         }
+                        if let dur = sku.durationLabel, !dur.isEmpty {
+                            return L10n.t("时长包（\(dur)）", "Pass (\(dur))")
+                        }
+                        if let days = sku.durationDays {
+                            if days <= 7 { return L10n.t("周付（1 周）", "Weekly (7 days)") }
+                            if days <= 31 { return L10n.t("月付（1 个月）", "Monthly (30 days)") }
+                            return L10n.t("年付（1 年）", "Annual (365 days)")
+                        }
                         if let priceVal = Double(sku.priceYuan) {
-                            if priceVal <= 30 {
-                                return L10n.t("月付（30 天 · 最多 3 台 Mac）", "Monthly · 30 days · Up to 3 Macs")
+                            if priceVal < 10 {
+                                return L10n.t("限时特价（1 周）", "Weekly Special (7 days)")
+                            } else if priceVal <= 30 {
+                                return L10n.t("月付（1 个月）", "Monthly (30 days)")
                             } else {
-                                return L10n.t("年付（365 天 · 最多 3 台 Mac）", "Annual · 365 days · Up to 3 Macs")
+                                return L10n.t("年付（1 年）", "Annual (365 days)")
                             }
                         }
                         return sku.title
@@ -1333,7 +1346,7 @@ struct SettingsAndPermissionsView: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .neatCard(cornerRadius: 14, isHighlighted: isCurrentPlan, accent: isLifetime ? NeatTheme.brandAmber : NeatTheme.brandCyan)
     }
 

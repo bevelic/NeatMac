@@ -656,7 +656,7 @@ struct NeatMacCoreTests {
         #expect(!ignoreStore.isIgnored(brewItems[1]))
     }
 
-    @Test("ProLicenseManager activates, masks key, persists, and deactivates cleanly")
+    @Test("ProLicenseManager validates HMAC-signed keys, rejects invalid keys, tracks expiry, and deactivates cleanly")
     func testProLicenseManager() {
         let suiteName = "com.neatmac.tests.prolicense.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -668,10 +668,29 @@ struct NeatMacCoreTests {
         let emptyAttempt = manager.activate(licenseKey: "   ")
         #expect(!emptyAttempt.succeeded)
 
-        let okAttempt = manager.activate(licenseKey: "NEATMAC-PRO-2026-BETA")
+        let fakeAttempt = manager.activate(licenseKey: "FAKE-KEY-12345")
+        #expect(!fakeAttempt.succeeded)
+        #expect(!manager.currentState().isActivated)
+
+        let signedLifeKey = ProLicenseManager.generateKey(plan: .lifetime)
+        let okAttempt = manager.activate(licenseKey: signedLifeKey)
         #expect(okAttempt.succeeded)
         #expect(okAttempt.state.isActivated)
-        #expect(okAttempt.state.maskedKey == "NEAT••••BETA")
+        #expect(okAttempt.state.plan == .lifetime)
+        #expect(okAttempt.state.expiresAt == nil)
+
+        let signedMonthKey = ProLicenseManager.generateKey(plan: .month)
+        let monthAttempt = manager.activate(licenseKey: signedMonthKey)
+        #expect(monthAttempt.succeeded)
+        #expect(monthAttempt.state.plan == .month)
+        #expect(monthAttempt.state.expiresAt != nil)
+
+        let expiredAttempt = manager.activate(
+            licenseKey: signedMonthKey,
+            serverActivatedAt: Date().addingTimeInterval(-60 * 86400),
+            serverExpiresAt: Date().addingTimeInterval(-30 * 86400)
+        )
+        #expect(!expiredAttempt.succeeded)
 
         let deactivated = manager.deactivate()
         #expect(!deactivated.isActivated)

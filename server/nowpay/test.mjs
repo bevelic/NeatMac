@@ -127,11 +127,13 @@ const kvMap = new Map();
 const fakeKV = {
   async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; },
   async put(k, v) { kvMap.set(k, v); },
+  async delete(k) { kvMap.delete(k); },
 };
 const kvHandler = createNowPayHandler(
   {
     NOWPAY_MODE: 'mock',
     NOWPAY_MAX_DEVICES: '3',
+    NOWPAY_ADMIN_TOKEN: 'secret-admin-token',
     NOWPAY_LIFETIME_PRODUCT_ID: 'np_d_life',
     NOWPAY_DEVICES: fakeKV,
   },
@@ -152,5 +154,61 @@ const kvConsult1 = await (
 assert.equal(kvConsult1.decision, 'ALLOW');
 assert.equal(kvConsult1.boundDevices.length, 1);
 assert.ok(kvMap.has(`devices:${buyer}`), 'KV should persist device seats under devices:<buyer>');
+
+// 6. Test Admin License CRUD & Client Redemption + Revocation
+const adminHeaders = { 'Content-Type': 'application/json', Authorization: 'Bearer secret-admin-token' };
+const createdLic = await (
+  await kvHandler(new Request('http://127.0.0.1:8787/api/admin/licenses', {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({ plan: 'year', count: 2, note: 'promo' }),
+  }))
+).json();
+assert.equal(createdLic.ok, true);
+assert.equal(createdLic.created.length, 2);
+const testCode = createdLic.created[0].code;
+assert.ok(testCode.startsWith('NM-YEAR-'));
+
+const listLic = await (
+  await kvHandler(new Request('http://127.0.0.1:8787/api/admin/licenses', { headers: adminHeaders }))
+).json();
+assert.equal(listLic.licenses.length, 2);
+
+const actLic = await (
+  await kvHandler(new Request('http://127.0.0.1:8787/api/nowpay/license/activate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: testCode, deviceId: 'mac-lic-1', deviceName: 'MacBook Air' }),
+  }))
+).json();
+assert.equal(actLic.ok, true);
+assert.equal(actLic.plan, 'year');
+assert.ok(actLic.expiresAt);
+
+const revokedLic = await (
+  await kvHandler(new Request(`http://127.0.0.1:8787/api/admin/licenses/${testCode}`, {
+    method: 'PATCH',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'revoked', note: '已收回' }),
+  }))
+).json();
+assert.equal(revokedLic.license.status, 'revoked');
+
+const actAfterRevoke = await (
+  await kvHandler(new Request('http://127.0.0.1:8787/api/nowpay/license/activate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: testCode, deviceId: 'mac-lic-1', deviceName: 'MacBook Air' }),
+  }))
+).json();
+assert.equal(actAfterRevoke.ok, false);
+
+const delLic = await (
+  await kvHandler(new Request(`http://127.0.0.1:8787/api/admin/licenses/${testCode}`, {
+    method: 'DELETE',
+    headers: adminHeaders,
+  }))
+).json();
+assert.equal(delLic.ok, true);
 
 console.log('ALL NOWPAY DIRECT SERVER TESTS PASSED');

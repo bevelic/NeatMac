@@ -1941,8 +1941,51 @@ public final class AppState {
     public func activateProLicense(code: String) -> Bool {
         let result = proLicenseManager.activate(licenseKey: code)
         proLicenseState = result.state
-        statusMessage = result.message
+        if result.succeeded, let pendingIcon = pendingAppIconPresetAfterPurchase {
+            pendingAppIconPresetAfterPurchase = nil
+            appIconPreset = pendingIcon
+            statusMessage = L10n.t("激活成功，已自动切换为「\(pendingIcon.title)」图标", "Activated — switched to \(pendingIcon.title) icon.")
+        } else {
+            statusMessage = result.message
+        }
+        if result.succeeded {
+            let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            Task { [weak self] in
+                guard let self else { return }
+                await self.syncLicenseKeyWithServer(code: trimmed)
+            }
+        }
         return result.succeeded
+    }
+
+    private func syncLicenseKeyWithServer(code: String) async {
+        do {
+            let res = try await nowPayClient.activateLicenseOnline(
+                code: code,
+                deviceId: nowPayDeviceID,
+                deviceName: nowPayDeviceName
+            )
+            if !res.ok {
+                proLicenseState = proLicenseManager.deactivate()
+                if !hasProEntitlement && appIconPreset.isProExclusive {
+                    appIconPreset = .classic
+                }
+                statusMessage = res.error ?? L10n.t("授权码校验未通过", "License verification failed")
+            } else {
+                let isoFrac = ISO8601DateFormatter()
+                isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                let activatedDate = res.activatedAt.flatMap { isoFrac.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+                let expiresDate = res.expiresAt.flatMap { isoFrac.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+                let updated = proLicenseManager.activate(
+                    licenseKey: code,
+                    serverActivatedAt: activatedDate,
+                    serverExpiresAt: expiresDate
+                )
+                proLicenseState = updated.state
+            }
+        } catch {
+            // If offline or server endpoint not yet deployed (404), keep verified signed local license active
+        }
     }
 
     public func deactivateProLicense() {

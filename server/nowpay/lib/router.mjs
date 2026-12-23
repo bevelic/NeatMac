@@ -1,4 +1,5 @@
 import { createCloudflareKVDeviceStore, NowPayDirectService } from './alipay-nowpay.mjs';
+import { createLicenseStore } from './license.mjs';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -36,6 +37,26 @@ export function buildConfigFromEnv(env = {}) {
   };
 }
 
+function formatDurationFromOption(opt) {
+  const unitRaw = String(opt.duration_unit || opt.period_unit || opt.cycle_unit || opt.time_unit || '').toUpperCase();
+  const valRaw = opt.duration_value ?? opt.period_value ?? opt.cycle_value ?? opt.duration ?? opt.period ?? opt.duration_days ?? opt.durationDays ?? null;
+  if (opt.duration_desc || opt.period_desc) {
+    return {
+      durationDays: valRaw !== null && !Number.isNaN(Number(valRaw)) ? Number(valRaw) : null,
+      durationLabel: String(opt.duration_desc || opt.period_desc),
+    };
+  }
+  if (valRaw !== null && !Number.isNaN(Number(valRaw))) {
+    const num = Number(valRaw);
+    if (unitRaw.includes('WEEK')) return { durationDays: num * 7, durationLabel: `${num}周` };
+    if (unitRaw.includes('MONTH')) return { durationDays: num * 30, durationLabel: `${num}个月` };
+    if (unitRaw.includes('YEAR')) return { durationDays: num * 365, durationLabel: `${num}年` };
+    if (unitRaw.includes('DAY')) return { durationDays: num, durationLabel: `${num}天` };
+    return { durationDays: num, durationLabel: num === 7 ? '1周' : num === 30 ? '1个月' : num === 365 ? '1年' : `${num}天` };
+  }
+  return { durationDays: null, durationLabel: null };
+}
+
 function normalizeChargingOptions(charge, fallbackSkus = []) {
   const rawList =
     (Array.isArray(charge?.charging_options) && charge.charging_options) ||
@@ -51,11 +72,22 @@ function normalizeChargingOptions(charge, fallbackSkus = []) {
     const skuId = String(opt.sku_id || opt.option_id || opt.skuId || opt.id || `opt_${idx}`);
     const fallbackTitle = fallbackSkus[idx]?.title || `档位 ${idx + 1}`;
     const title = String(
-      opt.title || opt.sku_name || opt.spec_name || opt.name || opt.option_name || opt.period_desc || opt.label || fallbackTitle
+      opt.sku_title ||
+      opt.option_title ||
+      opt.display_name ||
+      opt.title ||
+      opt.sku_name ||
+      opt.spec_name ||
+      opt.name ||
+      opt.option_name ||
+      opt.label ||
+      fallbackTitle
     );
     const rawPrice = opt.priceYuan ?? opt.price_amount ?? opt.price ?? opt.amount ?? opt.sale_price ?? '0.00';
     const priceYuan = typeof rawPrice === 'number' ? rawPrice.toFixed(2) : String(rawPrice);
-    const durationDays = opt.durationDays ?? opt.duration_days ?? fallbackSkus[idx]?.durationDays ?? null;
+    const parsedDur = formatDurationFromOption(opt);
+    const durationDays = parsedDur.durationDays ?? fallbackSkus[idx]?.durationDays ?? null;
+    const durationLabel = parsedDur.durationLabel ?? null;
     const quotaQuantity = opt.quotaQuantity ?? opt.quota_quantity ?? fallbackSkus[idx]?.quotaQuantity ?? null;
     const quotaUnit = opt.quotaUnit ?? opt.quota_unit ?? fallbackSkus[idx]?.quotaUnit ?? null;
     return {
@@ -63,6 +95,7 @@ function normalizeChargingOptions(charge, fallbackSkus = []) {
       title,
       priceYuan,
       durationDays: durationDays !== null ? Number(durationDays) : null,
+      durationLabel,
       quotaQuantity: quotaQuantity !== null ? Number(quotaQuantity) : null,
       quotaUnit,
     };
@@ -72,7 +105,21 @@ function normalizeChargingOptions(charge, fallbackSkus = []) {
 export function createNowPayHandler(env, mockStore = null) {
   const config = buildConfigFromEnv(env);
   const deviceStore = env?.NOWPAY_DEVICES ? createCloudflareKVDeviceStore(env.NOWPAY_DEVICES) : null;
+  const licenseStore = createLicenseStore(env?.NOWPAY_DEVICES || null);
   const service = new NowPayDirectService(config, mockStore, deviceStore);
+  const adminToken = env?.NOWPAY_ADMIN_TOKEN || '';
+
+  function requireAdmin(request) {
+    if (!adminToken) {
+      return json({ error: 'NOWPAY_ADMIN_TOKEN is not configured on server' }, 503);
+    }
+    const auth = request.headers.get('Authorization') || '';
+    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (token !== adminToken) {
+      return json({ error: 'Unauthorized' }, 401);
+    }
+    return null;
+  }
 
   return async function handleRequest(request) {
     if (request.method === 'OPTIONS') {
@@ -193,6 +240,62 @@ export function createNowPayHandler(env, mockStore = null) {
           return json({ error: 'externalBuyerId and deviceId are required' }, 400);
         }
         return json(await service.unbindDevice({ externalBuyerId, deviceId }));
+      }
+
+      // Public License Key redemption / verification / unbind
+      if (request.method === 'POST' && (path === '/api/nowpay/license/activate' || path === '/api/nowpay/license/verify')) {
+        const body = await request.json();
+        const result = await licenseStore.activateForDevice({
+          code: body.code,
+          deviceId: body.deviceId || null,
+          deviceName: body.deviceName || 'Mac',
+        });
+        return json(result, result.ok ? 200 : 400);
+      }
+
+      if (request.method === 'POST' && path === '/api/nowpay/license/unbind') {
+        const body = await request.json();
+        const result = await licenseStore.unbindDevice({ code: body.code, deviceId: body.deviceId });
+        return json(result, result.ok ? 200 : 400);
+      }
+
+      // Admin License Key CRUD (protected by NOWPAY_ADMIN_TOKEN)
+      if (path === '/api/admin/licenses' && request.method === 'GET') {
+        const denied = requireAdmin(request);
+        if (denied) return denied;
+        return json({ ok: true, licenses: await licenseStore.listAll() });
+      }
+
+      if (path === '/api/admin/licenses' && request.method === 'POST') {
+        const denied = requireAdmin(request);
+        if (denied) return denied;
+        const body = await request.json();
+        const created = await licenseStore.createMany({
+          plan: body.plan || 'lifetime',
+          count: body.count || 1,
+          maxDevices: body.maxDevices || 3,
+          note: body.note || '',
+          customCodes: body.customCodes || null,
+        });
+        return json({ ok: true, created });
+      }
+
+      if (path.startsWith('/api/admin/licenses/') && request.method === 'PATCH') {
+        const denied = requireAdmin(request);
+        if (denied) return denied;
+        const code = decodeURIComponent(path.slice('/api/admin/licenses/'.length));
+        const body = await request.json();
+        const updated = await licenseStore.updateRecord(code, body);
+        if (!updated) return json({ error: 'License not found' }, 404);
+        return json({ ok: true, license: updated });
+      }
+
+      if (path.startsWith('/api/admin/licenses/') && request.method === 'DELETE') {
+        const denied = requireAdmin(request);
+        if (denied) return denied;
+        const code = decodeURIComponent(path.slice('/api/admin/licenses/'.length));
+        await licenseStore.deleteRecord(code);
+        return json({ ok: true, deleted: code });
       }
 
       if (request.method === 'POST' && path === '/api/nowpay/quota/query') {

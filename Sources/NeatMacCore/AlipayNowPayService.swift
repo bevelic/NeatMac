@@ -80,6 +80,7 @@ public struct NowPaySkuInfo: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let priceYuan: String
     public let durationDays: Int?
+    public let durationLabel: String?
     public let quotaQuantity: Int?
     public let quotaUnit: String?
 
@@ -88,6 +89,7 @@ public struct NowPaySkuInfo: Codable, Equatable, Identifiable, Sendable {
         title: String,
         priceYuan: String,
         durationDays: Int? = nil,
+        durationLabel: String? = nil,
         quotaQuantity: Int? = nil,
         quotaUnit: String? = nil
     ) {
@@ -95,6 +97,7 @@ public struct NowPaySkuInfo: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.priceYuan = priceYuan
         self.durationDays = durationDays
+        self.durationLabel = durationLabel
         self.quotaQuantity = quotaQuantity
         self.quotaUnit = quotaUnit
     }
@@ -515,6 +518,30 @@ public final class AlipayNowPayClient: @unchecked Sendable {
             body: [
                 "externalBuyerId": externalBuyerId,
                 "deviceId": deviceId
+            ]
+        )
+    }
+
+    public struct OnlineLicenseResponse: Codable, Equatable, Sendable {
+        public let ok: Bool
+        public let code: String?
+        public let plan: String?
+        public let activatedAt: String?
+        public let expiresAt: String?
+        public let maxDevices: Int?
+        public let boundDevices: [NowPayBoundDevice]?
+        public let deviceLimitExceeded: Bool?
+        public let error: String?
+    }
+
+    /// Redeems or verifies a signed license key against the cloud KV store (enforces revocation & 3-Mac seats).
+    public func activateLicenseOnline(code: String, deviceId: String, deviceName: String) async throws -> OnlineLicenseResponse {
+        try await post(
+            path: "/api/nowpay/license/activate",
+            body: [
+                "code": code,
+                "deviceId": deviceId,
+                "deviceName": deviceName
             ]
         )
     }
