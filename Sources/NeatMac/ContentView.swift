@@ -330,6 +330,8 @@ struct ContentView: View {
                                 ? groupAccent
                                 : (hasSelectedChild ? Color.primary : Color.primary.opacity(0.84))
                         )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
                     if !isExpanded && hasSelectedChild {
                         Circle()
@@ -343,12 +345,15 @@ struct ContentView: View {
                         Text(summaryBadge)
                             .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6.5)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(
                                 Capsule()
                                     .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
                             )
+                            .layoutPriority(1)
                     }
 
                     Image(systemName: "chevron.right")
