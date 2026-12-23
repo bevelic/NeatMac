@@ -9,9 +9,9 @@ public enum PhotoSourceError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .photoLibraryAccessDenied:
-            return "未获得系统照片图库访问权限。请在「系统设置 → 隐私与安全性 → 照片」中允许 NeatMac 访问。"
+            return "未获得照片图库访问权限。请在「系统设置 → 隐私与安全性 → 照片」中允许 NeatMac 访问。"
         case .deletionFailed(let detail):
-            return "删除照片失败：\(detail)"
+            return "无法删除照片：\(detail)。请检查权限后重试。"
         }
     }
 }

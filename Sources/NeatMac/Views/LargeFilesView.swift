@@ -448,7 +448,7 @@ private struct LargeFileRowCard: View {
 
                 NeatIconActionButton(
                     systemImage: "magnifyingglass",
-                    helpText: "在 Finder 中显示",
+                    helpText: "在访达中显示",
                     tint: accent,
                     action: { RunningAppController.revealInFinder(item.url) }
                 )

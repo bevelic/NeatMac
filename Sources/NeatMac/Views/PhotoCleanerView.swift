@@ -599,8 +599,8 @@ struct PhotoCleanerView: View {
         } else if !state.hasScannedPhotos {
             NeatEmptyStateView(
                 icon: "photo.stack.fill",
-                title: "扫描相似照片，挑出最好的一张",
-                subtitle: "支持 Apple 照片（含 iCloud，仅按需加载预览图）与本地文件夹。先由本机分组，再结合视觉模型挑选最佳照片。",
+                title: "尚未扫描照片",
+                subtitle: "支持系统照片图库与本地文件夹。先由本机分组，可选用视觉模型挑出最佳一张。",
                 accent: accent,
                 actionTitle: state.photoSourceType == .photoLibrary ? "扫描系统照片图库" : "扫描「\(folderTitle)」"
             ) {
@@ -1623,7 +1623,7 @@ private struct PhotoComparisonCard: View {
                 .foregroundStyle(accent)
 
                 if let url = photo.fileURL {
-                    NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: .secondary) {
+                    NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在访达中显示", tint: .secondary) {
                         RunningAppController.revealInFinder(url)
                     }
                 }

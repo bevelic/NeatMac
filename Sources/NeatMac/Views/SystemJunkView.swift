@@ -20,9 +20,9 @@ struct SystemJunkView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("系统垃圾清理")
+                    Text(L10n.t("系统垃圾清理", "System Junk"))
                         .font(.title2.bold())
-                    Text("安全扫描用户缓存、应用日志、废纸篓与开发构建缓存，按分类展开细项勾选。")
+                    Text(L10n.t("扫描用户缓存、应用日志、废纸篓与开发构建缓存，按分类勾选清理。", "Scan user caches, app logs, Trash, and build caches by category."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -35,7 +35,7 @@ struct SystemJunkView: View {
                             .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(NeatTheme.gradient(for: .systemJunk))
                             .contentTransition(.numericText())
-                        Text("可释放空间")
+                        Text(L10n.t("可释放空间", "Reclaimable"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -45,7 +45,7 @@ struct SystemJunkView: View {
                 Button {
                     Task { await state.scanSystemJunk() }
                 } label: {
-                    Label(state.hasScannedJunk ? "重新扫描" : "开始扫描", systemImage: "sparkles")
+                    Label(state.hasScannedJunk ? L10n.t("重新扫描", "Rescan") : L10n.t("开始扫描", "Scan"), systemImage: "sparkles")
                 }
                 .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .systemJunk)))
                 .disabled(state.isScanningJunk)
@@ -56,18 +56,18 @@ struct SystemJunkView: View {
 
             if state.isScanningJunk {
                 ScanningRadarView(
-                    title: "正在扫描系统垃圾",
-                    subtitle: "正在检查用户缓存、应用日志、废纸篓及 Xcode / SwiftPM 开发缓存…",
+                    title: L10n.t("正在扫描系统垃圾", "Scanning System Junk"),
+                    subtitle: L10n.t("正在检查用户缓存、应用日志、废纸篓及开发缓存…", "Checking user caches, logs, Trash, and developer caches…"),
                     accent: NeatTheme.brandEmerald,
                     symbol: "sparkles"
                 )
             } else if !state.hasScannedJunk {
                 NeatEmptyStateView(
                     icon: "sparkles",
-                    title: "尚未扫描系统垃圾",
-                    subtitle: "点击下方按钮，查看可安全释放的用户缓存、应用日志、废纸篓及 Xcode / SwiftPM 开发垃圾。",
+                    title: L10n.t("尚未扫描系统垃圾", "No System Junk Scan Yet"),
+                    subtitle: L10n.t("扫描用户缓存、应用日志、废纸篓及开发缓存。", "Scan user caches, app logs, Trash, and developer caches."),
                     accent: NeatTheme.brandEmerald,
-                    actionTitle: "开始扫描垃圾"
+                    actionTitle: L10n.t("开始扫描垃圾", "Scan System Junk")
                 ) {
                     Task { await state.scanSystemJunk() }
                 }
@@ -398,7 +398,7 @@ private struct JunkItemRowView: View {
 
                 NeatIconActionButton(
                     systemImage: "magnifyingglass",
-                    helpText: "在 Finder 中显示",
+                    helpText: "在访达中显示",
                     tint: accent,
                     action: { RunningAppController.revealInFinder(item.url) }
                 )

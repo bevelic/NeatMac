@@ -287,7 +287,7 @@ struct SettingsAndPermissionsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("通知气泡样式与时长", "Notification Banner Style"))
                             .font(.headline)
-                        Text(L10n.t("自定义顶部悬浮提示的视觉风格与自动消失时长（鼠标悬停时自动暂停消失）。", "Customize floating HUD appearance and auto-dismiss duration (pauses on hover)."))
+                        Text(L10n.t("自定义顶部悬浮提示样式与自动消失时长，鼠标悬停时暂停计时。", "Customize floating banner style and auto-dismiss duration; pauses on hover."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -654,7 +654,7 @@ struct SettingsAndPermissionsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("应用废纸篓监控", "App Trash Monitor"))
                             .font(.subheadline.weight(.medium))
-                        Text(L10n.t("当您将 .app 拖入废纸篓时，自动弹出提醒清理遗留关联文件", "Notify automatically to remove leftover files when an app is moved to Trash"))
+                        Text(L10n.t("将 .app 移到废纸篓时，提醒清理关联残留文件", "Notify to remove leftover files when an app is moved to Trash"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1433,7 +1433,7 @@ private struct AlipayQRCodeCheckoutSheet: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 56))
                         .foregroundStyle(NeatTheme.brandEmerald)
-                    Text(L10n.t("支付成功，Pro 权益已生效！", "Payment Verified — Pro Unlocked!"))
+                    Text(L10n.t("已解锁 NeatMac Pro", "NeatMac Pro Unlocked"))
                         .font(.title3.bold())
                     Text(L10n.t("已解锁全部 6 款个性应用图标，窗口即将自动关闭。", "All 6 custom app icons are now unlocked."))
                         .font(.caption)

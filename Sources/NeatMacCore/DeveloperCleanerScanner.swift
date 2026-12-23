@@ -212,9 +212,26 @@ public struct DeveloperCleanerScanner: Sendable {
             return vals?.isDirectory == true && vals?.isSymbolicLink != true
         }
 
-        let lock = NSLock()
-        var rustTargets: [DevJunkItem] = []
-        var nodeModules: [DevJunkItem] = []
+        final class LockedPair: @unchecked Sendable {
+            private let lock = NSLock()
+            private var rust: [DevJunkItem] = []
+            private var node: [DevJunkItem] = []
+
+            func append(rust localRust: [DevJunkItem], node localNode: [DevJunkItem]) {
+                lock.lock()
+                rust.append(contentsOf: localRust)
+                node.append(contentsOf: localNode)
+                lock.unlock()
+            }
+
+            func snapshot() -> ([DevJunkItem], [DevJunkItem]) {
+                lock.lock()
+                defer { lock.unlock() }
+                return (rust, node)
+            }
+        }
+
+        let collector = LockedPair()
 
         DispatchQueue.concurrentPerform(iterations: searchRoots.count) { index in
             let root = searchRoots[index]
@@ -229,13 +246,11 @@ public struct DeveloperCleanerScanner: Sendable {
                 nodeOut: &localNode
             )
             if !localRust.isEmpty || !localNode.isEmpty {
-                lock.lock()
-                rustTargets.append(contentsOf: localRust)
-                nodeModules.append(contentsOf: localNode)
-                lock.unlock()
+                collector.append(rust: localRust, node: localNode)
             }
         }
 
+        let (rustTargets, nodeModules) = collector.snapshot()
         return (
             rustTargets.sorted { $0.size > $1.size },
             nodeModules.sorted { $0.size > $1.size }

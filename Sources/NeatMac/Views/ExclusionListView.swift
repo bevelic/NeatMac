@@ -114,7 +114,7 @@ struct ExclusionListView: View {
                 NeatEmptyStateView(
                     icon: "shield.lefthalf.filled",
                     title: "暂无自定义排除项",
-                    subtitle: "你可以在上方添加路径或 Bundle ID，或在任意扫描结果中点击屏蔽图标快速加入排除列表。",
+                    subtitle: "在上方添加路径或 Bundle ID，或在扫描结果中屏蔽单项。",
                     accent: NeatTheme.brandAmber
                 )
             } else {
@@ -192,7 +192,7 @@ private struct ExclusionEntryCard: View {
                 if entry.kind == .path {
                     NeatIconActionButton(
                         systemImage: "magnifyingglass",
-                        helpText: "在 Finder 中显示",
+                        helpText: "在访达中显示",
                         tint: accent
                     ) {
                         RunningAppController.revealInFinder(URL(fileURLWithPath: entry.value))

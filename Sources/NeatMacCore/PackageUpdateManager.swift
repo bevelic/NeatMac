@@ -906,7 +906,7 @@ public struct PackageUpdateManager: Sendable {
         /usr/bin/osascript <<'EOF' 2>/dev/null
         tell application "System Events"
             activate
-            text returned of (display dialog "Homebrew 正在更新需要管理员权限的应用，请输入您的 macOS 登录密码：" default answer "" with hidden answer with title "NeatMac 管理员授权" buttons {"取消", "确定"} default button "确定")
+            text returned of (display dialog "更新此应用需要管理员权限，请输入 macOS 登录密码：" default answer "" with hidden answer with title "NeatMac 管理员授权" buttons {"取消", "继续更新"} default button "继续更新")
         end tell
         EOF
         """

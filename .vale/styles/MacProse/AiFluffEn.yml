@@ -1,0 +1,17 @@
+extends: existence
+message: "Consider replacing or deleting promotional/AI-style phrasing '%s'"
+level: warning
+ignorecase: true
+tokens:
+  - seamless
+  - effortlessly
+  - effortless
+  - empower
+  - game-changer
+  - unlock your
+  - dive into
+  - delve into
+  - elevate your
+  - revolutionize
+  - supercharge
+  - cutting-edge

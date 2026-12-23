@@ -145,7 +145,7 @@ struct DuplicateFilesView: View {
                 NeatEmptyStateView(
                     icon: "doc.on.doc.fill",
                     title: "查找内容完全相同的重复文件",
-                    subtitle: "选择文件夹后点击扫描，NeatMac 将使用 SHA-256 精确校验内容。所有文件默认不勾选，绝不自动删除。",
+                    subtitle: "通过 SHA-256 比对文件内容，所有结果默认不勾选。",
                     accent: NeatTheme.accent(for: .duplicates),
                     actionTitle: "扫描 \(scopeTitle)"
                 ) {
@@ -360,7 +360,7 @@ private struct DuplicateGroupCard: View {
 
                             Spacer()
 
-                            NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: accent) {
+                            NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在访达中显示", tint: accent) {
                                 RunningAppController.revealInFinder(entry.url)
                             }
                         }

@@ -1,0 +1,9 @@
+extends: substitution
+message: "改用 macOS 原生术语 '%s'（当前为 '%s'）"
+level: error
+nonword: true
+swap:
+  回收站: 废纸篓
+  文件浏览器: 访达
+  系统配置: 设置
+  系统偏好设置: 设置

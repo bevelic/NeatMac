@@ -65,10 +65,29 @@ public struct SpaceExplorerScanner: Sendable {
             return []
         }
 
+        final class LockedEntries: @unchecked Sendable {
+            private let lock = NSLock()
+            private var items: [SpaceExplorerEntry] = []
+
+            init(capacity: Int) {
+                items.reserveCapacity(capacity)
+            }
+
+            func append(_ entry: SpaceExplorerEntry) {
+                lock.lock()
+                items.append(entry)
+                lock.unlock()
+            }
+
+            func snapshot() -> [SpaceExplorerEntry] {
+                lock.lock()
+                defer { lock.unlock() }
+                return items
+            }
+        }
+
         let snapshot = children
-        let resultsLock = NSLock()
-        var entries: [SpaceExplorerEntry] = []
-        entries.reserveCapacity(snapshot.count)
+        let collector = LockedEntries(capacity: snapshot.count)
 
         DispatchQueue.concurrentPerform(iterations: snapshot.count) { index in
             let child = snapshot[index]
@@ -99,12 +118,10 @@ public struct SpaceExplorerScanner: Sendable {
                 modifiedDate: modified
             )
 
-            resultsLock.lock()
-            entries.append(entry)
-            resultsLock.unlock()
+            collector.append(entry)
         }
 
-        return entries.sorted { lhs, rhs in
+        return collector.snapshot().sorted { lhs, rhs in
             if lhs.size != rhs.size { return lhs.size > rhs.size }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }

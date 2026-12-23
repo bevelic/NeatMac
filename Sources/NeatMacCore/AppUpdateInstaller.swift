@@ -391,7 +391,7 @@ public enum UpdateInstallerError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .noDownloadableAsset:
-            return "当前 Release 未包含可自动安装的 .zip 或 .dmg 安装包"
+            return "当前版本未附带可自动安装的 .zip 或 .dmg，请前往 GitHub Releases 手动下载。"
         case .extractionFailed(let msg):
             return msg
         case .invalidBundle(let msg):

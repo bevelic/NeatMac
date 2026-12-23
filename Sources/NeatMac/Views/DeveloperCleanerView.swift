@@ -20,9 +20,9 @@ struct DeveloperCleanerView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("开发垃圾清理")
+                    Text(L10n.t("开发垃圾清理", "Developer Cleaner"))
                         .font(.title2.bold())
-                    Text("深度扫描 Xcode、Homebrew、Node / npm / pnpm、Gradle / Maven / Cargo、AI / Docker 缓存及项目 target / node_modules。")
+                    Text(L10n.t("扫描 Xcode、Homebrew、Node / npm / pnpm、Gradle / Maven / Cargo、AI / Docker 缓存及项目 target / node_modules。", "Scan Xcode, Homebrew, Node, Gradle, Cargo, AI/Docker caches, target, and node_modules."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -35,7 +35,7 @@ struct DeveloperCleanerView: View {
                             .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(NeatTheme.gradient(for: .developerCleaner))
                             .contentTransition(.numericText())
-                        Text("发现开发垃圾")
+                        Text(L10n.t("发现开发垃圾", "Developer Junk"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -45,7 +45,7 @@ struct DeveloperCleanerView: View {
                 Button {
                     Task { await state.scanDeveloperJunk() }
                 } label: {
-                    Label(state.hasScannedDevJunk ? "重新扫描" : "开始扫描", systemImage: "hammer.fill")
+                    Label(state.hasScannedDevJunk ? L10n.t("重新扫描", "Rescan") : L10n.t("开始扫描", "Scan"), systemImage: "hammer.fill")
                 }
                 .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .developerCleaner)))
                 .disabled(state.isScanningDevJunk)
@@ -56,18 +56,18 @@ struct DeveloperCleanerView: View {
 
             if state.isScanningDevJunk {
                 ScanningRadarView(
-                    title: "正在扫描开发缓存与构建产物",
-                    subtitle: "正在检查 Xcode、Homebrew、Node、Gradle、Cargo、AI / Docker 及项目中的 target 与 node_modules…",
+                    title: L10n.t("正在扫描开发缓存与构建产物", "Scanning Developer Caches"),
+                    subtitle: L10n.t("正在检查 Xcode、Homebrew、Node、Gradle、Cargo、AI / Docker 及项目构建目录…", "Checking Xcode, Homebrew, Node, Gradle, Cargo, and project build folders…"),
                     accent: NeatTheme.accent(for: .developerCleaner),
                     symbol: "hammer.fill"
                 )
             } else if !state.hasScannedDevJunk {
                 NeatEmptyStateView(
                     icon: "hammer.fill",
-                    title: "尚未扫描开发垃圾",
-                    subtitle: "开发者环境常年积累数十 GB 的 Xcode DerivedData、Rust target、node_modules 与包管理器缓存。点击下方按钮一键扫描。",
+                    title: L10n.t("尚未扫描开发垃圾", "No Developer Scan Yet"),
+                    subtitle: L10n.t("扫描 Xcode DerivedData、Rust target、node_modules 与包管理器缓存。", "Scan Xcode DerivedData, Rust target, node_modules, and package caches."),
                     accent: NeatTheme.accent(for: .developerCleaner),
-                    actionTitle: "开始扫描开发垃圾"
+                    actionTitle: L10n.t("开始扫描开发垃圾", "Scan Developer Junk")
                 ) {
                     Task { await state.scanDeveloperJunk() }
                 }
@@ -340,7 +340,7 @@ private struct DevJunkItemRow: View {
 
             HStack(spacing: 2) {
                 NeatIconActionButton(systemImage: "shield.slash", helpText: "加入排除列表", tint: NeatTheme.brandAmber, action: onExclude)
-                NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: accent) {
+                NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在访达中显示", tint: accent) {
                     RunningAppController.revealInFinder(item.url)
                 }
             }

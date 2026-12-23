@@ -52,7 +52,7 @@ struct PackageUpdatesView: View {
                         showIgnoredSheet = true
                     } label: {
                         let count = state.ignoredPackageUpdates.count
-                        Label(count > 0 ? "已忽略 (\(count))" : "已忽略", systemImage: "eye.slash")
+                        Label(count > 0 ? "已忽略 (\(count))…" : "已忽略…", systemImage: "eye.slash")
                             .lineLimit(1)
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())

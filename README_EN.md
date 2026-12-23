@@ -41,40 +41,40 @@
 > Want to explore NeatMac's workflow interactively before downloading? Visit the **[Bevelic Product Showcase](https://bevelic.com/products/neatmac/#nm-mac-showcase)**.
 > Looking for AI photo cleanup on iPhone as well? Check out our sister app **[PhotoCleaner for iOS](https://github.com/lvshp/PhotoCleaner)** (SwiftUI + Apple Vision + PhotoKit).
 
-## Why NeatMac?
+## Design Principles
 
-Most macOS cleaning apps are either heavy cross-platform wrappers or expensive closed-source suites that run persistent privileged daemons. **NeatMac** is built around native speed, visual restraint, and transparent safety:
+NeatMac uses native macOS frameworks without Electron or persistent privileged daemons:
 
-| Dimension | NeatMac Approach |
+| Area | Approach |
 | :--- | :--- |
-| **Native Speed** | 100% SwiftUI + AppKit — zero Electron overhead, fast launch, multi-core background scanning |
-| **macOS Design** | Crafted for macOS with Liquid Glass (macOS 26+) refraction, **4 curated themes**, and **4 toast styles** |
-| **Safety First** | Reversible Trash / Photos Recently Deleted by default; hard-coded protection for Apple & core user data |
-| **Local-First Privacy** | Zero telemetry, zero proxy servers; `0600` local API keys and full offline support via Ollama / LM Studio |
-| **Open & Verifiable** | MIT licensed; public GitHub Actions arm64 `.dmg` / `.zip` builds with published `SHA-256` checksums |
+| **Native Performance** | SwiftUI + AppKit native binary with fast startup and multi-core background scanning |
+| **macOS Integration** | Supports macOS Liquid Glass surfaces, 4 appearance themes, and 4 banner styles |
+| **Safety Boundaries** | Moves items to Trash or Photos Recently Deleted by default; protects Apple & core user paths |
+| **Local-First Privacy** | Zero telemetry; `0600` local API keys and offline support via Ollama / LM Studio |
+| **Open & Verifiable** | MIT licensed; public GitHub Actions arm64 `.dmg` / `.zip` builds with `SHA-256` checksums |
 
 ---
 
-## Feature Overview
+## Core Features
 
-### 1. Overview, One-Click Smart Scan & Menu Bar Widget
-- Real-time **Macintosh HD disk, physical RAM, and CPU** telemetry.
-- **One-Click Smart Scan**: Concurrently audits System Junk, App Leftovers, and Developer Caches for safe review and cleanup.
-- **Native Menu Bar Widget**: Popover-style live system metrics, cumulative reclaimed space, and one-click scan trigger.
+### 1. Overview, Smart Scan & Menu Bar Widget
+- Live **Macintosh HD disk, physical RAM, and CPU** metrics.
+- **Smart Scan**: Concurrently scans System Junk, App Leftovers, and Developer Caches for review and cleanup.
+- **Menu Bar Widget**: Live metrics, cumulative reclaimed space, and quick scan trigger.
 
-### 2. Deep App Uninstaller & Real-Time Trash Monitor
-- Scans `/Applications` and `~/Applications` with instant search and sorting by **size, name, or install date (newest / oldest)**.
+### 2. App Uninstaller & Trash Monitor
+- Scans `/Applications` and `~/Applications` with search and sorting by **size, name, or install date (newest / oldest)**.
 - Reads code-signed `App Groups` entitlements to locate `~/Library`, `Preferences/ByHost`, `ApplicationRecentDocuments`, vendor nested directories (JetBrains / Adobe / Google), per-user Darwin caches, and `/Library` system items.
-- **Global Drop-to-Uninstall**: Drag any `.app` bundle anywhere onto the main window to resolve its Bundle ID and inspect all associated files immediately.
-- **App Trash Monitor**: Quietly watches for apps moved to Trash and shows a frosted-glass alert to clean up orphaned files in one click.
+- **Drop-to-Uninstall**: Drag any `.app` onto the window to inspect its Bundle ID and associated files.
+- **App Trash Monitor**: Watches for apps moved to Trash and prompts to clean up remaining associated files.
 
-### 3. Multi-Ecosystem App & Package Updates (11 Ecosystems)
-Check and upgrade installed macOS apps and developer CLI packages from one unified dashboard, with ecosystem filtering, search, **batch upgrades with live cancel**, and **per-version ignore lists**.
+### 3. Multi-Ecosystem Package Updates (11 Ecosystems)
+Check and update installed macOS apps and CLI packages with ecosystem filtering, search, **batch upgrades with cancel**, and **per-version ignore lists**.
 
 <details>
-<summary><strong>View all 11 supported package ecosystems & smart fallbacks</strong></summary>
+<summary><strong>Supported ecosystems and handling details</strong></summary>
 
-| Ecosystem | Scope | Smart Handling |
+| Ecosystem | Scope | Handling Details |
 | :--- | :--- | :--- |
 | **Homebrew** | macOS Cask desktop apps & CLI formulae | Prompts native macOS password dialog on demand for privileged Casks; force-cleans orphan Cask records |
 | **npm / pnpm / Yarn / Bun** | Global JavaScript / Node.js packages | Detects nvm / Homebrew / user paths and queries the npm registry |

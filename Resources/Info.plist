@@ -19,9 +19,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.7.1</string>
+    <string>1.7.2</string>
     <key>CFBundleVersion</key>
-    <string>22</string>
+    <string>23</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
@@ -31,7 +31,7 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>NeatMac 需要访问您的系统照片图库（包括 iCloud 照片）以识别相似照片，并在您确认后将选中的重复照片移至「最近删除」。</string>
+    <string>NeatMac 需要访问照片图库（含 iCloud 照片），用于识别相似与重复照片，并在确认后移到「最近删除」。</string>
     <key>NSSupportsAutomaticTermination</key>
     <true/>
     <key>NSSupportsSuddenTermination</key>

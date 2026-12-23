@@ -4,10 +4,10 @@
 
 <h1>NeatMac</h1>
 
-<p><strong>原生 macOS 全能深度清理、应用维护与 AI 照片整理套件</strong></p>
+<p><strong>原生 macOS 磁盘清理、应用卸载、包更新与照片整理工具</strong></p>
 
 <p>
-  纯 SwiftUI + AppKit 原生构建 · 适配 macOS 液态玻璃（Liquid Glass）· 本地优先 · 开源免费
+  SwiftUI + AppKit 原生构建 · 适配 macOS 液态玻璃（Liquid Glass）· 本地优先 · MIT 开源
 </p>
 
 <p>
@@ -41,40 +41,40 @@
 > 想先在线直观了解 NeatMac 的各个模块与交互体验？访问 **[Bevelic 产品宣传页（支持 7 大模块在线交互演示）](https://bevelic.com/products/neatmac/#nm-mac-showcase)**。
 > 如果你同时使用 iPhone，欢迎搭配姊妹项目 **[PhotoCleaner for iOS](https://github.com/lvshp/PhotoCleaner)**（SwiftUI + Apple Vision + PhotoKit）。
 
-## 为什么选择 NeatMac？
+## 设计原则
 
-大多数 macOS 清理工具要么是臃肿的跨平台套壳，要么是价格高昂的闭源商业软件，且常常在后台常驻高权限守护进程。**NeatMac** 追求克制、透明、原生与安全：
+NeatMac 不依赖 Electron，也不常驻后台高权限守护进程：
 
-| 维度 | NeatMac 设计理念 |
+| 维度 | 实现方式 |
 | :--- | :--- |
-| **原生性能** | 100% SwiftUI + AppKit 原生编写，无 Electron 内存开销，冷启动与多核并发扫描极快 |
-| **视觉与体验** | 深度适配 macOS 26+ 液态玻璃（Liquid Glass）质感，内置 **4 套精选主题**与 **4 套通知风格** |
-| **安全边界** | 默认「移到废纸篓 / 最近删除」可逆恢复，硬编码保护 Apple 系统组件与核心个人目录 |
-| **隐私优先** | 零遥测上报、零第三方中转，AI 密钥以 `0600` 权限保存在本机，支持 Ollama / LM Studio 全离线推理 |
-| **开放透明** | MIT 协议完全开源，GitHub Actions 公开自动构建 arm64 `.dmg` / `.zip` 并附带 `SHA-256` 校验 |
+| **原生性能** | SwiftUI + AppKit 原生构建，冷启动快，多核并发扫描 |
+| **系统适配** | 适配 macOS 液态玻璃（Liquid Glass）效果，内置 4 套主题与 4 套通知样式 |
+| **安全边界** | 默认移到废纸篓或「最近删除」可逆恢复，硬编码保护 Apple 系统组件与核心用户目录 |
+| **隐私优先** | 零遥测上报，AI 密钥以 `0600` 权限存于本机，支持 Ollama / LM Studio 离线运行 |
+| **开放可验** | MIT 开源，GitHub Actions 公开构建 arm64 `.dmg` / `.zip` 并附 `SHA-256` 校验 |
 
 ---
 
-## 核心功能全景
+## 核心功能
 
-### 1. 概览、一键全盘体检与菜单栏小组件
-- 实时监控 **Macintosh HD 磁盘可用空间、物理内存占用与 CPU 负载**。
-- **一键全盘体检**：并发扫描系统垃圾、应用残留与开发缓存，汇总呈现可释放空间并安全一键清理。
-- **原生菜单栏小组件**：弹窗式实时查看系统指标、累计释放空间与快捷触发体检，轻巧不占资源。
+### 1. 概览、全盘体检与菜单栏小组件
+- 实时查看 **Macintosh HD 磁盘可用空间、内存占用与 CPU 负载**。
+- **全盘体检**：并发扫描系统垃圾、应用残留与开发缓存，汇总可释放空间并按需清理。
+- **菜单栏小组件**：查看实时指标、累计释放空间与快捷触发体检。
 
-### 2. 应用深度卸载与废纸篓实时监控
+### 2. 应用卸载与废纸篓监控
 - 扫描 `/Applications` 与 `~/Applications`，支持按 **体积、名称、安装时间（最新 / 最早）** 排序与即时搜索。
-- 自动解析代码签名 `App Groups` Entitlements，全面定位 `~/Library`、`Preferences/ByHost`、`ApplicationRecentDocuments`、厂商嵌套子目录（JetBrains / Adobe / Google 等）、Darwin 每用户缓存与 `/Library` 系统级关联项。
-- **全局拖拽卸载**：将任意 `.app` 拖入主窗口任意位置，即刻解析 Bundle ID 并列出全部关联文件。
-- **应用废纸篓监控**：常驻菜单栏监听应用移入废纸篓动作，自动弹出右上角毛玻璃浮窗，一键清理遗留关联文件。
+- 解析代码签名 `App Groups` Entitlements，定位 `~/Library`、`Preferences/ByHost`、`ApplicationRecentDocuments`、厂商嵌套子目录（JetBrains / Adobe / Google 等）、Darwin 每用户缓存与 `/Library` 系统级关联项。
+- **拖拽卸载**：将 `.app` 拖入主窗口即可解析 Bundle ID 并列出全部关联文件。
+- **废纸篓监控**：监听应用移入废纸篓动作，弹出提醒窗口清理关联残留。
 
-### 3. 多生态应用与开发包更新中心（支持 11 种生态）
-一站式检查本机已安装的桌面应用与命令行开发包更新，支持按生态筛选、搜索、**一键批量更新**（支持随时停止）、**逐项忽略指定版本**。
+### 3. 多生态应用与开发包更新（11 种生态）
+统一检查本机已安装的桌面应用与命令行开发包更新，支持按生态筛选、搜索、**批量更新**（可随时停止）与**逐项忽略指定版本**。
 
 <details>
-<summary><strong>点击查看支持的 11 种包管理生态与智能容错策略</strong></summary>
+<summary><strong>查看支持的 11 种包管理生态与适配细节</strong></summary>
 
-| 生态 | 覆盖范围 | 智能容错与适配 |
+| 生态 | 覆盖范围 | 适配细节 |
 | :--- | :--- | :--- |
 | **Homebrew** | macOS Cask 桌面应用 & CLI Formulae | Cask 更新需管理员权限时自动弹出原生密码授权框；支持清理孤儿 Cask 残留记录 |
 | **npm / pnpm / Yarn / Bun** | JavaScript / Node.js 全局工具与包 | 自动识别 nvm / Homebrew / 用户目录多版本环境并查询 npm Registry |
@@ -210,7 +210,7 @@ NeatMac/
 ## 性能与工程优化
 
 - **原生 SwiftUI + Swift 6 并发**：无 WebView / Electron 进程开销，重型磁盘扫描与哈希计算全部在后台脱离主线程执行，UI 保持 60/120fps 顺滑响应。
-- **Spotlight 加速与并发回退**：大文件清理优先通过 macOS Spotlight 索引实现秒级检索，对未建立索引的外接磁盘无缝回退多核并发遍历。
+- **Spotlight 加速与并发回退**：大文件清理优先通过 macOS Spotlight 索引快速检索，对未建立索引的外接磁盘自动回退多核并发遍历。
 - **三阶段流式 SHA-256 去重**：先按文件大小分桶过滤 99% 非重复项 → 再读取 16 KB 头尾快哈希 → 仅对极少数真正候选文件执行流式全量 SHA-256，极大降低磁盘 I/O 与内存峰值。
 - **iCloud 照片防卡顿加载**：采用异步 PhotoKit 请求 + 有界超时取消机制（`withTaskCancellationHandler`）与按需缩略图加载，避免慢速网络或云端占位图拖慢或阻塞扫描。
 - **Vision 人脸优先清晰度评估**：结合 Apple Vision 特征向量聚类与人脸 ROI 区域拉普拉斯锐度评估，配合本地结果缓存与断点续传，大幅降低 AI Token 消耗。

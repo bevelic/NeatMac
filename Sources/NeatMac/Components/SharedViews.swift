@@ -205,7 +205,7 @@ struct ScannedFileRow: View {
 
                 NeatIconActionButton(
                     systemImage: "magnifyingglass",
-                    helpText: "在 Finder 中显示",
+                    helpText: "在访达中显示",
                     tint: NeatTheme.brandIndigo,
                     action: { RunningAppController.revealInFinder(item.url) }
                 )

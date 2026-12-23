@@ -118,7 +118,9 @@ struct ContentView: View {
             }
         }
         .task {
-            await state.checkForUpdates(manual: false)
+            async let updateCheck: Void = state.checkForUpdates(manual: false)
+            async let licenseCheck: Void = state.verifyStoredLicenseOnLaunch()
+            _ = await (updateCheck, licenseCheck)
         }
         .onChange(of: state.selectedSection) { _, newSection in
             if let parent = newSection.parentGroup, expandedGroup != parent {

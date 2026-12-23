@@ -214,7 +214,7 @@ struct StartupItemsView: View {
                     .padding(.horizontal, 8)
             }
 
-            NeatIconActionButton(systemImage: "magnifyingglass", helpText: L10n.t("在 Finder 中显示 plist", "Reveal plist in Finder"), tint: .secondary) {
+            NeatIconActionButton(systemImage: "magnifyingglass", helpText: L10n.t("在访达中显示 plist", "Reveal plist in Finder"), tint: .secondary) {
                 RunningAppController.revealInFinder(item.plistURL)
             }
 

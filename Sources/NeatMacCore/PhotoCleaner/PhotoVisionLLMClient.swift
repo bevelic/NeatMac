@@ -38,15 +38,15 @@ public enum PhotoVisionLLMError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidBaseURL(let url):
-            return "接口地址无效：\(url)"
+            return "模型接口地址无效（\(url)），请在模型设置中检查地址格式。"
         case .missingAPIKey(let name):
-            return "「\(name)」尚未填写 API Key，请在「大模型设置」中配置。"
+            return "「\(name)」未配置 API Key，请在模型设置中填写。"
         case .emptyImageSet:
-            return "该分组没有可供分析的图片数据。"
+            return "当前分组没有可分析的图片。"
         case .httpError(let code, let message):
-            return "模型接口返回错误 (HTTP \(code))：\(message)"
+            return "模型请求失败（HTTP \(code)）：\(message)"
         case .invalidResponseFormat(let detail):
-            return "无法解析模型返回结果：\(detail)"
+            return "无法解析模型返回内容：\(detail)"
         }
     }
 }

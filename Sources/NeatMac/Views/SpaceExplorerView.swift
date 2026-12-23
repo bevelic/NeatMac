@@ -199,7 +199,7 @@ struct SpaceExplorerView: View {
                 NeatEmptyStateView(
                     icon: "chart.bar.doc.horizontal.fill",
                     title: "开始分析磁盘空间",
-                    subtitle: "点击下方按钮分析当前目录占用排行，支持点击文件夹逐层深入查看。",
+                    subtitle: "分析当前目录的磁盘占用，点击文件夹可逐层查看。",
                     accent: NeatTheme.brandTeal,
                     actionTitle: "分析个人目录 (~)"
                 ) {
@@ -341,7 +341,7 @@ private struct SpaceEntryRowCard: View {
                 .frame(minWidth: 74, alignment: .trailing)
 
             HStack(spacing: 2) {
-                NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: accent) {
+                NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在访达中显示", tint: accent) {
                     RunningAppController.revealInFinder(entry.url)
                 }
 
@@ -680,7 +680,7 @@ private struct SpacePieChartWorkspace: View {
 
                                 if let entry = slice.entry {
                                     HStack(spacing: 2) {
-                                        NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在 Finder 中显示", tint: NeatTheme.brandIndigo) {
+                                        NeatIconActionButton(systemImage: "magnifyingglass", helpText: "在访达中显示", tint: NeatTheme.brandIndigo) {
                                             RunningAppController.revealInFinder(entry.url)
                                         }
                                         if canDelete(entry) {

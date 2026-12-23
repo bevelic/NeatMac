@@ -1,0 +1,14 @@
+extends: existence
+message: "删除或改写空泛表述 '%s'，直接说明事实或动作"
+level: error
+nonword: true
+tokens:
+  - 轻松
+  - 一站式
+  - 无缝
+  - 赋能
+  - 开启您的
+  - 点击此处
+  - 哎呀
+  - 出了点小问题
+  - 为了给您提供更好的体验

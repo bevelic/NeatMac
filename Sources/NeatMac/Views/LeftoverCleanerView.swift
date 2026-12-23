@@ -20,9 +20,9 @@ struct LeftoverCleanerView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("残留文件清理")
+                    Text(L10n.t("残留文件清理", "App Leftovers"))
                         .font(.title2.bold())
-                    Text("对照已安装应用，找出已卸载软件遗留的配置与缓存文件。")
+                    Text(L10n.t("对照已安装应用，找出已卸载软件遗留的配置与缓存文件。", "Find orphaned preferences and caches left behind by uninstalled apps."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -35,7 +35,7 @@ struct LeftoverCleanerView: View {
                             .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(NeatTheme.gradient(for: .leftovers))
                             .contentTransition(.numericText())
-                        Text("发现 \(state.leftoverGroups.count) 组残留")
+                        Text(L10n.t("发现 \(state.leftoverGroups.count) 组残留", "\(state.leftoverGroups.count) leftover groups"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -50,7 +50,7 @@ struct LeftoverCleanerView: View {
                         }
                     }
                 } label: {
-                    Label(state.hasScannedLeftovers ? "重新扫描" : "开始扫描", systemImage: "magnifyingglass")
+                    Label(state.hasScannedLeftovers ? L10n.t("重新扫描", "Rescan") : L10n.t("开始扫描", "Scan"), systemImage: "magnifyingglass")
                 }
                 .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .leftovers)))
                 .disabled(state.isScanningLeftovers)
@@ -61,18 +61,18 @@ struct LeftoverCleanerView: View {
 
             if state.isScanningLeftovers {
                 ScanningRadarView(
-                    title: "正在扫描残留文件",
-                    subtitle: "正在对照已安装应用清单，检索 ~/Library、厂商子目录与用户缓存…",
+                    title: L10n.t("正在扫描残留文件", "Scanning App Leftovers"),
+                    subtitle: L10n.t("正在对照已安装应用清单，检索 ~/Library、厂商子目录与用户缓存…", "Comparing installed apps against ~/Library and user caches…"),
                     accent: NeatTheme.brandViolet,
                     symbol: "doc.badge.ellipsis"
                 )
             } else if !state.hasScannedLeftovers {
                 NeatEmptyStateView(
                     icon: "doc.badge.ellipsis",
-                    title: "尚未扫描残留文件",
-                    subtitle: "点击下方按钮，安全查找已卸载应用在 ~/Library、厂商子目录与系统缓存中遗留的孤儿文件。",
+                    title: L10n.t("尚未扫描残留文件", "No Leftover Scan Yet"),
+                    subtitle: L10n.t("扫描已卸载应用在 ~/Library 与系统缓存中遗留的文件。", "Scan for orphaned files left by uninstalled apps in ~/Library and caches."),
                     accent: NeatTheme.brandViolet,
-                    actionTitle: "开始扫描残留"
+                    actionTitle: L10n.t("开始扫描残留", "Scan Leftovers")
                 ) {
                     Task {
                         await state.scanLeftovers()
@@ -84,8 +84,8 @@ struct LeftoverCleanerView: View {
             } else if state.leftoverGroups.isEmpty {
                 NeatEmptyStateView(
                     icon: "checkmark.seal.fill",
-                    title: "未发现残留文件",
-                    subtitle: "你的用户目录非常整洁，未检测到已卸载应用的孤儿文件。",
+                    title: L10n.t("未发现残留文件", "No Leftovers Found"),
+                    subtitle: L10n.t("未检测到已卸载应用的残留文件。", "No orphaned files from uninstalled apps were detected."),
                     accent: NeatTheme.brandEmerald
                 )
             } else {
@@ -366,7 +366,7 @@ private struct LeftoverItemRowView: View {
 
                 NeatIconActionButton(
                     systemImage: "magnifyingglass",
-                    helpText: "在 Finder 中显示",
+                    helpText: "在访达中显示",
                     tint: NeatTheme.brandViolet,
                     action: { RunningAppController.revealInFinder(item.url) }
                 )

@@ -1958,6 +1958,15 @@ public final class AppState {
         return result.succeeded
     }
 
+    /// Silently re-verifies any locally stored signed license key on app launch so
+    /// remotely revoked or expired keys are caught automatically when online.
+    public func verifyStoredLicenseOnLaunch() async {
+        guard let storedKey = proLicenseManager.storedRawKey(), !storedKey.isEmpty else {
+            return
+        }
+        await syncLicenseKeyWithServer(code: storedKey)
+    }
+
     private func syncLicenseKeyWithServer(code: String) async {
         do {
             let res = try await nowPayClient.activateLicenseOnline(
