@@ -1,4 +1,4 @@
-import { NowPayDirectService } from './alipay-nowpay.mjs';
+import { createCloudflareKVDeviceStore, NowPayDirectService } from './alipay-nowpay.mjs';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -49,12 +49,15 @@ function normalizeChargingOptions(charge, fallbackSkus = []) {
 
   return rawList.map((opt, idx) => {
     const skuId = String(opt.sku_id || opt.option_id || opt.skuId || opt.id || `opt_${idx}`);
-    const title = String(opt.title || opt.name || opt.option_name || opt.label || `档位 ${idx + 1}`);
+    const fallbackTitle = fallbackSkus[idx]?.title || `档位 ${idx + 1}`;
+    const title = String(
+      opt.title || opt.sku_name || opt.spec_name || opt.name || opt.option_name || opt.period_desc || opt.label || fallbackTitle
+    );
     const rawPrice = opt.priceYuan ?? opt.price_amount ?? opt.price ?? opt.amount ?? opt.sale_price ?? '0.00';
     const priceYuan = typeof rawPrice === 'number' ? rawPrice.toFixed(2) : String(rawPrice);
-    const durationDays = opt.durationDays ?? opt.duration_days ?? null;
-    const quotaQuantity = opt.quotaQuantity ?? opt.quota_quantity ?? null;
-    const quotaUnit = opt.quotaUnit ?? opt.quota_unit ?? null;
+    const durationDays = opt.durationDays ?? opt.duration_days ?? fallbackSkus[idx]?.durationDays ?? null;
+    const quotaQuantity = opt.quotaQuantity ?? opt.quota_quantity ?? fallbackSkus[idx]?.quotaQuantity ?? null;
+    const quotaUnit = opt.quotaUnit ?? opt.quota_unit ?? fallbackSkus[idx]?.quotaUnit ?? null;
     return {
       skuId,
       title,
@@ -68,7 +71,8 @@ function normalizeChargingOptions(charge, fallbackSkus = []) {
 
 export function createNowPayHandler(env, mockStore = null) {
   const config = buildConfigFromEnv(env);
-  const service = new NowPayDirectService(config, mockStore);
+  const deviceStore = env?.NOWPAY_DEVICES ? createCloudflareKVDeviceStore(env.NOWPAY_DEVICES) : null;
+  const service = new NowPayDirectService(config, mockStore, deviceStore);
 
   return async function handleRequest(request) {
     if (request.method === 'OPTIONS') {
@@ -85,6 +89,8 @@ export function createNowPayHandler(env, mockStore = null) {
           ok: true,
           service: 'neatmac-nowpay-direct',
           mode: service.isLive ? 'live' : 'mock',
+          kvPersistence: Boolean(env?.NOWPAY_DEVICES),
+          maxDevices: config.maxDevices,
           productsConfigured: service.configuredProducts().map((p) => ({
             plan: p.plan,
             outProductId: p.outProductId,
@@ -155,9 +161,9 @@ export function createNowPayHandler(env, mockStore = null) {
         if (outProductId) {
           const single = await service.consultPurchase({ outProductId, externalBuyerId });
           const maxDevices = Number(config.maxDevices || 3);
-          let seat = { allowed: true, maxDevices, boundDevices: service.mockStore.getDevices(externalBuyerId) };
+          let seat = { allowed: true, maxDevices, boundDevices: await service.deviceStore.getDevices(externalBuyerId) };
           if (single.decision === 'ALLOW' && deviceId) {
-            seat = service.mockStore.bindOrCheckDevice({ externalBuyerId, deviceId, deviceName, maxDevices });
+            seat = await service.deviceStore.bindOrCheckDevice({ externalBuyerId, deviceId, deviceName, maxDevices });
           }
           const allowed = single.decision === 'ALLOW' && seat.allowed;
           return json({
@@ -186,7 +192,7 @@ export function createNowPayHandler(env, mockStore = null) {
         if (!externalBuyerId || !deviceId) {
           return json({ error: 'externalBuyerId and deviceId are required' }, 400);
         }
-        return json(service.unbindDevice({ externalBuyerId, deviceId }));
+        return json(await service.unbindDevice({ externalBuyerId, deviceId }));
       }
 
       if (request.method === 'POST' && path === '/api/nowpay/quota/query') {

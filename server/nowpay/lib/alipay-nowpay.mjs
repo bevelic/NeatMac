@@ -154,9 +154,10 @@ export async function callAlipayNowPayDirect({ method, bizContent, config }) {
  * High-level Alipay NowPay Direct client supporting both Live Alipay OpenAPI and local Mock mode.
  */
 export class NowPayDirectService {
-  constructor(config, mockStore = null) {
+  constructor(config, mockStore = null, deviceStore = null) {
     this.config = config;
     this.mockStore = mockStore || createInMemoryMockStore();
+    this.deviceStore = deviceStore || this.mockStore;
   }
 
   get isLive() {
@@ -368,8 +369,8 @@ export class NowPayDirectService {
       const res = await this.consultPurchase({ outProductId: c.id, externalBuyerId });
       if (res.decision === 'ALLOW') {
         const seat = deviceId
-          ? this.mockStore.bindOrCheckDevice({ externalBuyerId, deviceId, deviceName, maxDevices })
-          : { allowed: true, maxDevices, boundDevices: this.mockStore.getDevices(externalBuyerId) };
+          ? await this.deviceStore.bindOrCheckDevice({ externalBuyerId, deviceId, deviceName, maxDevices })
+          : { allowed: true, maxDevices, boundDevices: await this.deviceStore.getDevices(externalBuyerId) };
 
         if (!seat.allowed) {
           return {
@@ -418,16 +419,16 @@ export class NowPayDirectService {
       validUntil: null,
       purchaseUrl: fallbackPurchaseUrl,
       maxDevices,
-      boundDevices: this.mockStore.getDevices(externalBuyerId),
+      boundDevices: await this.deviceStore.getDevices(externalBuyerId),
       deviceLimitExceeded: false,
       mode: this.isLive ? 'live' : 'mock',
       checkedAt: new Date().toISOString(),
     };
   }
 
-  unbindDevice({ externalBuyerId, deviceId }) {
+  async unbindDevice({ externalBuyerId, deviceId }) {
     const maxDevices = Number(this.config.maxDevices || 3);
-    const boundDevices = this.mockStore.unbindDevice({ externalBuyerId, deviceId });
+    const boundDevices = await this.deviceStore.unbindDevice({ externalBuyerId, deviceId });
     return { ok: true, maxDevices, boundDevices };
   }
 
@@ -519,6 +520,63 @@ export class NowPayDirectService {
       mode: 'live',
     };
   }
+}
+
+/**
+ * Persistent device seat store backed by Cloudflare Workers KV (`env.NOWPAY_DEVICES`).
+ */
+export function createCloudflareKVDeviceStore(kvNamespace) {
+  const keyFor = (buyerId) => `devices:${buyerId}`;
+
+  async function getDevices(externalBuyerId) {
+    const raw = await kvNamespace.get(keyFor(externalBuyerId));
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function saveDevices(externalBuyerId, list) {
+    await kvNamespace.put(keyFor(externalBuyerId), JSON.stringify(list));
+  }
+
+  return {
+    getDevices,
+    async bindOrCheckDevice({ externalBuyerId, deviceId, deviceName, maxDevices = 3 }) {
+      const list = await getDevices(externalBuyerId);
+      const now = new Date().toISOString();
+      const idx = list.findIndex((d) => d.deviceId === deviceId);
+      if (idx !== -1) {
+        list[idx] = {
+          ...list[idx],
+          deviceName: deviceName || list[idx].deviceName || 'Mac',
+          lastSeenAt: now,
+        };
+        await saveDevices(externalBuyerId, list);
+        return { allowed: true, maxDevices, boundDevices: list };
+      }
+      if (list.length >= maxDevices) {
+        return { allowed: false, maxDevices, boundDevices: list };
+      }
+      list.push({
+        deviceId,
+        deviceName: deviceName || 'Mac',
+        boundAt: now,
+        lastSeenAt: now,
+      });
+      await saveDevices(externalBuyerId, list);
+      return { allowed: true, maxDevices, boundDevices: list };
+    },
+    async unbindDevice({ externalBuyerId, deviceId }) {
+      const list = await getDevices(externalBuyerId);
+      const filtered = list.filter((d) => d.deviceId !== deviceId);
+      await saveDevices(externalBuyerId, filtered);
+      return filtered;
+    },
+  };
 }
 
 export function createInMemoryMockStore(initialState = null, onPersist = null) {

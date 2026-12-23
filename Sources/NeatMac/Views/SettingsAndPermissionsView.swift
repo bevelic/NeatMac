@@ -1141,7 +1141,7 @@ struct SettingsAndPermissionsView: View {
                                 Image(systemName: "server.rack")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                TextField("http://127.0.0.1:8787", text: $serverURLInput)
+                                TextField("https://pay.bevelic.com", text: $serverURLInput)
                                     .textFieldStyle(.plain)
                                     .font(.subheadline.monospaced())
                             }
@@ -1149,6 +1149,18 @@ struct SettingsAndPermissionsView: View {
                             .frame(height: 32)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(appearance.theme.inputFillColor))
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1))
+
+                            if serverURLInput != AlipayNowPayClient.defaultBaseURL {
+                                Button(L10n.t("恢复默认", "Reset")) {
+                                    serverURLInput = AlipayNowPayClient.defaultBaseURL
+                                    state.nowPayServerBaseURL = AlipayNowPayClient.defaultBaseURL
+                                    Task {
+                                        await state.refreshNowPayProducts()
+                                        await state.consultNowPayEntitlement(withRetry: false)
+                                    }
+                                }
+                                .buttonStyle(NeatSecondaryButtonStyle())
+                            }
 
                             Button(L10n.t("保存并测试", "Save & Test")) {
                                 state.nowPayServerBaseURL = serverURLInput
@@ -1291,9 +1303,26 @@ struct SettingsAndPermissionsView: View {
 
             VStack(spacing: 6) {
                 ForEach(product.skus) { sku in
+                    let displaySkuTitle: String = {
+                        if !sku.title.hasPrefix("档位 ") {
+                            return sku.title
+                        }
+                        if isLifetime {
+                            return L10n.t("终身买断（永久有效 · 最多 3 台 Mac）", "Lifetime (Up to 3 Macs)")
+                        }
+                        if let priceVal = Double(sku.priceYuan) {
+                            if priceVal <= 30 {
+                                return L10n.t("月付订阅（30 天 · 最多 3 台 Mac）", "Monthly (30 days · Up to 3 Macs)")
+                            } else {
+                                return L10n.t("年付订阅（365 天 · 最多 3 台 Mac）", "Annual (365 days · Up to 3 Macs)")
+                            }
+                        }
+                        return sku.title
+                    }()
+
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(sku.title)
+                            Text(displaySkuTitle)
                                 .font(.caption.weight(.semibold))
                             Text("¥\(sku.priceYuan)")
                                 .font(.subheadline.weight(.bold).monospacedDigit())

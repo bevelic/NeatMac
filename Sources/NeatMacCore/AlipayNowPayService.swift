@@ -303,7 +303,7 @@ public enum AlipayNowPayError: LocalizedError, Sendable {
 /// Keeps RSA2 signing strictly on the server while managing purchase creation,
 /// authoritative entitlement consultation, and idempotent quota verification.
 public final class AlipayNowPayClient: @unchecked Sendable {
-    public static let defaultBaseURL = "http://127.0.0.1:8787"
+    public static let defaultBaseURL = "https://pay.bevelic.com"
     private static let baseURLStorageKey = "NeatMac.nowPay.serverBaseURL"
     private static let cachedEntitlementKey = "NeatMac.nowPay.cachedEntitlement"
 

@@ -122,4 +122,35 @@ assert.equal(d4Retry.data.decision, 'ALLOW');
 assert.equal(d4Retry.data.hasActivePro, true);
 assert.equal(d4Retry.data.boundDevices.length, 3);
 
+// 5. Test Cloudflare KV device store persistence (`env.NOWPAY_DEVICES`)
+const kvMap = new Map();
+const fakeKV = {
+  async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; },
+  async put(k, v) { kvMap.set(k, v); },
+};
+const kvHandler = createNowPayHandler(
+  {
+    NOWPAY_MODE: 'mock',
+    NOWPAY_MAX_DEVICES: '3',
+    NOWPAY_LIFETIME_PRODUCT_ID: 'np_d_life',
+    NOWPAY_DEVICES: fakeKV,
+  },
+  store
+);
+const kvHealth = await (await kvHandler(new Request('http://127.0.0.1:8787/health'))).json();
+assert.equal(kvHealth.kvPersistence, true);
+
+const kvConsult1 = await (
+  await kvHandler(
+    new Request('http://127.0.0.1:8787/api/nowpay/consult', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ externalBuyerId: buyer, deviceId: 'kv-mac-1', deviceName: 'M4 Max' }),
+    })
+  )
+).json();
+assert.equal(kvConsult1.decision, 'ALLOW');
+assert.equal(kvConsult1.boundDevices.length, 1);
+assert.ok(kvMap.has(`devices:${buyer}`), 'KV should persist device seats under devices:<buyer>');
+
 console.log('ALL NOWPAY DIRECT SERVER TESTS PASSED');
