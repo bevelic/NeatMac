@@ -19,7 +19,7 @@ struct SettingsAndPermissionsView: View {
             case .general: return L10n.t("通用设置", "General")
             case .permissions: return L10n.t("权限体检", "Permissions")
             case .history: return L10n.t("清理历史", "History")
-            case .pro: return L10n.t("Pro 激活", "Pro License")
+            case .pro: return "NeatMac Pro"
             }
         }
 
@@ -37,9 +37,7 @@ struct SettingsAndPermissionsView: View {
     @Bindable var state: AppState
     @State private var selectedTab: SettingsTab = .appearance
     @State private var licenseInput = ""
-    @State private var serverURLInput = ""
     @State private var accountInput = ""
-    @State private var showNowPayServerConfig = false
     @Namespace private var tabNS
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.neatAppearance) private var appearance
@@ -168,7 +166,6 @@ struct SettingsAndPermissionsView: View {
         }
         .onAppear {
             state.refreshSystemPermissions()
-            serverURLInput = state.nowPayServerBaseURL
             accountInput = state.nowPayAccountIdentifier
             Task {
                 await state.refreshNowPayProducts()
@@ -222,7 +219,7 @@ struct SettingsAndPermissionsView: View {
                             .font(.headline)
                         NeatProBadge()
                     }
-                    Text(L10n.t("「经典星耀」永久免费；其余 5 款个性图标支持通过支付宝即刻收解锁 Pro 权益后切换。", "Classic Indigo is free forever; the other 5 styles unlock with NeatMac Pro via Alipay NowPay."))
+                    Text(L10n.t("「经典星耀」免费使用；其余 5 款图标需解锁 NeatMac Pro。", "Classic Indigo is free; the other 5 icons require NeatMac Pro."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -879,7 +876,7 @@ struct SettingsAndPermissionsView: View {
         }
     }
 
-    // MARK: - 5. Pro License & Alipay NowPay Direct Tab
+    // MARK: - 5. NeatMac Pro Tab
 
     private var proTabView: some View {
         let license = state.proLicenseState
@@ -897,6 +894,41 @@ struct SettingsAndPermissionsView: View {
         )
 
         return VStack(alignment: .leading, spacing: 16) {
+            // Contextual banner when redirected from a locked App Icon
+            if !hasPro, let pendingIcon = state.pendingAppIconPresetAfterPurchase {
+                HStack(spacing: 12) {
+                    Image(nsImage: AppIconManager.previewImage(for: pendingIcon))
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 36, height: 36)
+                        .shadow(color: Color.black.opacity(0.22), radius: 4, y: 2)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("解锁后将自动切换为「\(pendingIcon.title)」图标", "Will automatically switch to \(pendingIcon.title) once unlocked"))
+                            .font(.subheadline.weight(.semibold))
+                        Text(L10n.t("选择下方任意方案通过支付宝扫码付款，付款后自动生效。", "Pick any plan below and scan with Alipay to unlock immediately."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        withAnimation(NeatTheme.snappySpring) {
+                            state.pendingAppIconPresetAfterPurchase = nil
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .neatCard(cornerRadius: 12, isHighlighted: true, accent: NeatTheme.brandBlue)
+            }
+
             // Status Banner
             HStack(spacing: 14) {
                 ZStack {
@@ -912,36 +944,33 @@ struct SettingsAndPermissionsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(hasPro
-                             ? L10n.t("NeatMac Pro 权益已生效", "NeatMac Pro Active")
-                             : L10n.t("NeatMac Pro · 支付宝即刻收直连", "NeatMac Pro · Alipay NowPay Direct"))
+                             ? L10n.t("NeatMac Pro 已解锁", "NeatMac Pro Unlocked")
+                             : L10n.t("升级 NeatMac Pro", "Upgrade to NeatMac Pro"))
                             .font(.headline)
                         NeatProBadge()
-                        if state.nowPayMode == "mock" {
-                            NeatBadgePill(text: "Mock 联调", color: NeatTheme.brandCyan)
-                        }
                     }
 
                     if nowPay.isCurrentlyValid {
                         let planLabel = nowPay.activePlan == "lifetime"
-                            ? L10n.t("永久买断版", "Lifetime")
-                            : L10n.t("周期会员（有效期至 \(nowPay.formattedValidUntil ?? "—")）", "Membership (valid until \(nowPay.formattedValidUntil ?? "—"))")
-                        Text(L10n.t("已通过支付宝即刻收解锁：\(planLabel) · 全部 6 款个性图标与 Pro 特性可用", "Unlocked via Alipay NowPay: \(planLabel)"))
+                            ? L10n.t("终身版 · 最多支持 3 台 Mac", "Lifetime · Up to 3 Macs")
+                            : L10n.t("订阅版 · 有效期至 \(nowPay.formattedValidUntil ?? "—")", "Subscription · Valid until \(nowPay.formattedValidUntil ?? "—")")
+                        Text(planLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if license.isActivated {
                         let dateText = license.activatedAt.map { Self.dateFormatter.string(from: $0) } ?? ""
-                        Text(L10n.t("当前激活码：\(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · 激活于 \(dateText)")", "Active Key: \(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · Activated \(dateText)")"))
+                        Text(L10n.t("激活码：\(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · 激活于 \(dateText)")", "Key: \(license.maskedKey ?? "••••")\(dateText.isEmpty ? "" : " · Activated \(dateText)")"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(L10n.t("核心清理与 AI 照片清理现阶段保持免费开放；5 款进阶个性图标已率先接入支付宝即刻收权益校验。", "Core features remain open; 5 premium App Icons are unlocked via Alipay NowPay Pro entitlement."))
+                        Text(L10n.t("当前仅个性应用图标需要 Pro，其余清理与工具功能均免费使用。", "Only custom app icons require Pro right now; all cleaning and utility tools remain free."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
                     HStack(spacing: 6) {
-                        Text(L10n.t("设备权益 ID：", "Device Buyer ID:"))
+                        Text(L10n.t("设备 ID：", "Device ID:"))
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                         Text(state.nowPayBuyerID)
@@ -950,14 +979,14 @@ struct SettingsAndPermissionsView: View {
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(state.nowPayBuyerID, forType: .string)
-                            state.statusMessage = L10n.t("已复制设备权益 ID", "Copied Device Buyer ID")
+                            state.statusMessage = L10n.t("已复制设备 ID", "Copied Device ID")
                         } label: {
                             Image(systemName: "doc.on.doc")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .help(L10n.t("复制设备权益 ID", "Copy Device Buyer ID"))
+                        .help(L10n.t("复制设备 ID", "Copy Device ID"))
                     }
                     .padding(.top, 2)
                 }
@@ -972,18 +1001,18 @@ struct SettingsAndPermissionsView: View {
                             if state.isConsultingNowPay {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Image(systemName: "checkmark.shield")
+                                Image(systemName: "arrow.clockwise")
                             }
                             Text(state.lastNowPayOrder != nil && !hasPro
-                                 ? L10n.t("我已完成支付 · 校验权益", "Verify Payment")
-                                 : L10n.t("刷新权益", "Refresh"))
+                                 ? L10n.t("我已完成支付", "Verify Payment")
+                                 : L10n.t("刷新状态", "Refresh"))
                         }
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
                     .disabled(state.isConsultingNowPay)
 
                     if license.isActivated {
-                        Button(L10n.t("退出激活码", "Deactivate Key")) {
+                        Button(L10n.t("退出激活码", "Deactivate")) {
                             withAnimation(NeatTheme.snappySpring) {
                                 state.deactivateProLicense()
                                 licenseInput = ""
@@ -998,16 +1027,16 @@ struct SettingsAndPermissionsView: View {
             .padding(16)
             .neatCard(cornerRadius: 14, isHighlighted: true, accent: hasPro ? NeatTheme.brandAmber : NeatTheme.brandBlue)
 
-            // Alipay NowPay Direct Products Section
+            // Alipay Purchase Plans
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(L10n.t("支付宝「即刻收」直连购买", "Alipay NowPay Direct"))
+                            Text(L10n.t("选择方案", "Choose a Plan"))
                                 .font(.headline)
-                            NeatBadgePill(text: "Vibe Pay", color: NeatTheme.brandBlue)
+                            NeatBadgePill(text: L10n.t("支付宝支付", "Alipay"), color: NeatTheme.brandBlue)
                         }
-                        Text(L10n.t("月付 ¥18/月 · 年付 ¥78/年 · 终身买断 ¥168/套 · 最多支持 3 台 Mac 设备，由支付宝即刻收权威校验。", "¥18/mo · ¥78/yr · ¥168 Lifetime · Up to 3 Macs, verified by Alipay NowPay Direct."))
+                        Text(L10n.t("支持手机支付宝扫码付款，一份购买最多可在 3 台 Mac 上使用。", "Pay via Alipay QR scan. Each purchase covers up to 3 Macs."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1015,7 +1044,7 @@ struct SettingsAndPermissionsView: View {
                     Button {
                         Task { await state.refreshNowPayProducts() }
                     } label: {
-                        Label(L10n.t("刷新商品", "Reload"), systemImage: "arrow.clockwise")
+                        Label(L10n.t("刷新", "Reload"), systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(NeatSecondaryButtonStyle())
                     .disabled(state.isLoadingNowPayProducts)
@@ -1030,10 +1059,8 @@ struct SettingsAndPermissionsView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                         Spacer()
-                        Button(L10n.t("配置服务端", "Server Config")) {
-                            withAnimation(NeatTheme.snappySpring) {
-                                showNowPayServerConfig = true
-                            }
+                        Button(L10n.t("重试", "Retry")) {
+                            Task { await state.refreshNowPayProducts() }
                         }
                         .buttonStyle(NeatSecondaryButtonStyle())
                     }
@@ -1044,7 +1071,7 @@ struct SettingsAndPermissionsView: View {
                 if state.isLoadingNowPayProducts && state.nowPayProducts.isEmpty {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
-                        Text(L10n.t("正在查询支付宝即刻收商品状态…", "Querying Alipay NowPay products…"))
+                        Text(L10n.t("正在加载方案信息…", "Loading plans…"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -1052,14 +1079,20 @@ struct SettingsAndPermissionsView: View {
                     .padding(16)
                     .neatCard(cornerRadius: 14)
                 } else if state.nowPayProducts.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.t("未连接到即刻收中转服务端", "Not connected to NowPay relay server"))
-                            .font(.subheadline.weight(.semibold))
-                        Text(L10n.t("本地联调请在仓库根目录运行 `node server/nowpay/server.mjs` 后点击「刷新商品」，或在下方配置已部署的 Workers 地址。", "Run `node server/nowpay/server.mjs` locally and click Reload, or configure your deployed Worker URL below."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L10n.t("暂时无法获取方案信息", "Unable to load plans"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(L10n.t("请检查网络连接后重试。", "Please check your internet connection and try again."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(L10n.t("重试", "Retry")) {
+                            Task { await state.refreshNowPayProducts() }
+                        }
+                        .buttonStyle(NeatSecondaryButtonStyle())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
                     .neatCard(cornerRadius: 14)
                 } else {
@@ -1070,13 +1103,13 @@ struct SettingsAndPermissionsView: View {
                     }
                 }
 
-                // Multi-Device Sharing Account + Bound Seats (Max 3 Macs)
+                // Multi-Device Sharing & Seat Management (Max 3 Macs)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.t("多设备共享与席位管理（最多 3 台 Mac）", "Multi-Mac Sharing & Seats (Max 3 Macs)"))
+                            Text(L10n.t("多设备共享（最多 3 台 Mac）", "Multi-Mac Sharing (Up to 3 Macs)"))
                                 .font(.subheadline.weight(.semibold))
-                            Text(L10n.t("留空则默认绑定当前 Mac；填写相同邮箱/手机号可在最多 3 台 Mac 上共享同一份 Pro 权益。", "Leave blank for this Mac only, or enter the same email/phone on up to 3 Macs to share Pro."))
+                            Text(L10n.t("默认绑定当前 Mac；填写相同邮箱或手机号，可在最多 3 台 Mac 上共享同一份 Pro。", "Bound to this Mac by default. Enter the same email or phone on up to 3 Macs to share Pro."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -1094,7 +1127,7 @@ struct SettingsAndPermissionsView: View {
                             Image(systemName: "person.crop.circle")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            TextField(L10n.t("可选：输入邮箱或手机号用于多台 Mac 共享权益", "Optional: email or phone to share across up to 3 Macs"), text: $accountInput)
+                            TextField(L10n.t("可选：输入邮箱或手机号用于多台 Mac 同步", "Optional: email or phone to sync across Macs"), text: $accountInput)
                                 .textFieldStyle(.plain)
                                 .font(.subheadline)
                         }
@@ -1103,7 +1136,7 @@ struct SettingsAndPermissionsView: View {
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(appearance.theme.inputFillColor))
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1))
 
-                        Button(L10n.t("应用并校验", "Apply & Verify")) {
+                        Button(L10n.t("保存并同步", "Save & Sync")) {
                             state.nowPayAccountIdentifier = accountInput
                             Task { await state.consultNowPayEntitlement(withRetry: false) }
                         }
@@ -1142,66 +1175,11 @@ struct SettingsAndPermissionsView: View {
                 }
                 .padding(14)
                 .neatCard(cornerRadius: 14, isHighlighted: nowPay.deviceLimitExceeded == true, accent: NeatTheme.brandCoral)
-
-                // Collapsible Server Relay Config
-                DisclosureGroup(
-                    isExpanded: $showNowPayServerConfig,
-                    content: {
-                        HStack(spacing: 8) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "server.rack")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                TextField("https://pay.bevelic.com", text: $serverURLInput)
-                                    .textFieldStyle(.plain)
-                                    .font(.subheadline.monospaced())
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(appearance.theme.inputFillColor))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1))
-
-                            if serverURLInput != AlipayNowPayClient.defaultBaseURL {
-                                Button(L10n.t("恢复默认", "Reset")) {
-                                    serverURLInput = AlipayNowPayClient.defaultBaseURL
-                                    state.nowPayServerBaseURL = AlipayNowPayClient.defaultBaseURL
-                                    Task {
-                                        await state.refreshNowPayProducts()
-                                        await state.consultNowPayEntitlement(withRetry: false)
-                                    }
-                                }
-                                .buttonStyle(NeatSecondaryButtonStyle())
-                            }
-
-                            Button(L10n.t("保存并测试", "Save & Test")) {
-                                state.nowPayServerBaseURL = serverURLInput
-                                Task {
-                                    await state.refreshNowPayProducts()
-                                    await state.consultNowPayEntitlement(withRetry: false)
-                                }
-                            }
-                            .buttonStyle(NeatSecondaryButtonStyle())
-                        }
-                        .padding(.top, 8)
-                    },
-                    label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "network")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(L10n.t("即刻收中转服务端配置（当前：\(state.nowPayServerBaseURL)）", "NowPay Relay Server (\(state.nowPayServerBaseURL))"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                )
-                .padding(12)
-                .neatCard(cornerRadius: 12)
             }
 
             // Activation Key Form
             VStack(alignment: .leading, spacing: 10) {
-                Text(L10n.t("激活码兑换（备用）", "License Activation"))
+                Text(L10n.t("兑换激活码", "Redeem License Key"))
                     .font(.headline)
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -1211,7 +1189,7 @@ struct SettingsAndPermissionsView: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(NeatTheme.brandAmber)
                             TextField(
-                                L10n.t("输入 NeatMac Pro 激活码", "Enter NeatMac Pro license key"),
+                                L10n.t("输入激活码", "Enter license key"),
                                 text: $licenseInput
                             )
                             .textFieldStyle(.plain)
@@ -1228,7 +1206,7 @@ struct SettingsAndPermissionsView: View {
                                 .strokeBorder(appearance.theme.inputBorderColor, lineWidth: 1)
                         )
 
-                        Button(L10n.t("激活 Pro", "Activate Pro")) {
+                        Button(L10n.t("激活", "Activate")) {
                             let ok = state.activateProLicense(code: licenseInput)
                             if ok {
                                 licenseInput = ""
@@ -1244,33 +1222,33 @@ struct SettingsAndPermissionsView: View {
 
             // Pro Features Matrix
             VStack(alignment: .leading, spacing: 10) {
-                Text(L10n.t("Pro 专属特性一览", "Included in NeatMac Pro"))
+                Text(L10n.t("Pro 权益说明", "What's Included"))
                     .font(.headline)
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     proBenefitCard(
                         icon: "app.badge.checkmark.fill",
                         color: NeatTheme.brandBlue,
-                        title: L10n.t("个性应用图标自定义（已接入权益）", "Custom App Icons (Live)"),
-                        detail: L10n.t("「经典星耀」永久免费；解锁 Pro 后可畅享极光霓虹、晨曦琥珀、黑曜钛银、液态冰晶、樱花绯梦全部 6 款高清图标。", "Classic Indigo stays free; Pro unlocks all 6 handcrafted high-res macOS app icons.")
+                        title: L10n.t("个性应用图标", "Custom App Icons"),
+                        detail: L10n.t("解锁全部 6 款高清应用图标，随时切换程序坞与窗口外观。", "Unlock all 6 high-resolution macOS app icons for your Dock and window.")
                     )
                     proBenefitCard(
                         icon: "sparkles.rectangle.stack",
                         color: NeatTheme.accent(for: .photoCleaner),
-                        title: L10n.t("AI 视觉大模型智能选片（限免开放）", "AI Vision Photo Selection"),
-                        detail: L10n.t("接入 OpenAI / Claude / Gemini / MiniMax / Ollama 多模态模型，精细识别闭眼、表情与构图。", "Connect OpenAI, Claude, Gemini, MiniMax, or Ollama models to pick the best shot.")
+                        title: L10n.t("AI 智能选片", "AI Photo Selection"),
+                        detail: L10n.t("调用视觉模型对比连拍照片的表情、眼神与构图，挑出最佳一张。", "Use vision models to compare expressions, focus, and framing to pick the best shot.")
                     )
                     proBenefitCard(
                         icon: "square.grid.2x2.fill",
                         color: NeatTheme.brandViolet,
-                        title: L10n.t("大屏多图并排 / 2×2 田字格对比（限免开放）", "Multi-Photo 2×2 Grid Compare"),
-                        detail: L10n.t("2~4 张连拍大屏同框对比，支持全局同步缩放与每张照片独立放大平移。", "Compare 2–4 shots simultaneously with synced zoom and independent pan controls.")
+                        title: L10n.t("多图并排对比", "Multi-Photo Compare"),
+                        detail: L10n.t("同屏对比 2～4 张相似照片，支持同步缩放与单张独立放大。", "Compare 2–4 similar shots side by side with synced zoom and independent pan.")
                     )
                     proBenefitCard(
                         icon: "arrow.down.circle.fill",
                         color: NeatTheme.brandEmerald,
-                        title: L10n.t("多生态一键批量更新（限免开放）", "One-Click Batch Upgrades"),
-                        detail: L10n.t("跨 Homebrew、npm、pnpm、Yarn、Bun、pip、uv、Poetry、Conda、Cargo、RubyGems 一键批量升级。", "Batch-upgrade outdated packages across 11 developer ecosystems in one click.")
+                        title: L10n.t("一键批量更新", "Batch Package Updates"),
+                        detail: L10n.t("跨 Homebrew、npm、pip 等 11 个包管理器一键更新全部过期软件。", "Update outdated packages across Homebrew, npm, pip, and 8 more managers in one click.")
                     )
                 }
             }
@@ -1295,21 +1273,14 @@ struct SettingsAndPermissionsView: View {
                     Text(product.title)
                         .font(.subheadline.weight(.bold))
                         .lineLimit(1)
-                    Text(isLifetime ? "永久买断 · ONE_TIME" : "周期时长包 · ONE_TIME_DURATION")
+                    Text(isLifetime ? L10n.t("一次买断 · 永久有效", "One-time purchase · Lifetime") : L10n.t("按月或按年订阅", "Monthly or annual pass"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 if isCurrentPlan {
-                    NeatBadgePill(text: L10n.t("已拥有", "Active"), color: NeatTheme.brandEmerald)
+                    NeatBadgePill(text: L10n.t("当前方案", "Active"), color: NeatTheme.brandEmerald)
                 }
-            }
-
-            if let subtitle = product.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(spacing: 6) {
@@ -1319,13 +1290,13 @@ struct SettingsAndPermissionsView: View {
                             return sku.title
                         }
                         if isLifetime {
-                            return L10n.t("终身买断（永久有效 · 最多 3 台 Mac）", "Lifetime (Up to 3 Macs)")
+                            return L10n.t("终身买断（最多 3 台 Mac）", "Lifetime · Up to 3 Macs")
                         }
                         if let priceVal = Double(sku.priceYuan) {
                             if priceVal <= 30 {
-                                return L10n.t("月付订阅（30 天 · 最多 3 台 Mac）", "Monthly (30 days · Up to 3 Macs)")
+                                return L10n.t("月付（30 天 · 最多 3 台 Mac）", "Monthly · 30 days · Up to 3 Macs")
                             } else {
-                                return L10n.t("年付订阅（365 天 · 最多 3 台 Mac）", "Annual (365 days · Up to 3 Macs)")
+                                return L10n.t("年付（365 天 · 最多 3 台 Mac）", "Annual · 365 days · Up to 3 Macs")
                             }
                         }
                         return sku.title
@@ -1345,7 +1316,7 @@ struct SettingsAndPermissionsView: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "qrcode.viewfinder")
-                                Text(L10n.t("支付宝购买", "Pay with Alipay"))
+                                Text(L10n.t("支付宝支付", "Alipay"))
                             }
                             .font(.caption.weight(.semibold))
                         }

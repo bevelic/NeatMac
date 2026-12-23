@@ -358,11 +358,11 @@ public enum AlipayNowPayError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidEndpoint(let raw):
-            return L10n.t("即刻收服务端地址无效：\(raw)", "Invalid NowPay server URL: \(raw)")
+            return L10n.t("服务地址无效：\(raw)", "Invalid service URL: \(raw)")
         case .serverError(let status, let msg):
-            return L10n.t("服务端返回错误 (\(status))：\(msg)", "Server error (\(status)): \(msg)")
+            return L10n.t("请求失败 (\(status))：\(msg)", "Request failed (\(status)): \(msg)")
         case .missingPurchaseURL:
-            return L10n.t("未获取到支付宝购买链接，请检查商品配置", "No Alipay purchase URL returned; check product setup")
+            return L10n.t("获取支付二维码失败，请稍后重试", "Could not load payment QR code; please try again")
         }
     }
 }
@@ -388,11 +388,17 @@ public final class AlipayNowPayClient: @unchecked Sendable {
     public var serverBaseURL: String {
         get {
             let saved = defaults.string(forKey: Self.baseURLStorageKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (saved?.isEmpty == false) ? saved! : Self.defaultBaseURL
+            guard let saved, !saved.isEmpty else { return Self.defaultBaseURL }
+            // Auto-migrate legacy local dev URL to production endpoint
+            if saved == "http://127.0.0.1:8787" || saved == "http://localhost:8787" {
+                defaults.removeObject(forKey: Self.baseURLStorageKey)
+                return Self.defaultBaseURL
+            }
+            return saved
         }
         set {
             let clean = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if clean.isEmpty {
+            if clean.isEmpty || clean == Self.defaultBaseURL {
                 defaults.removeObject(forKey: Self.baseURLStorageKey)
             } else {
                 defaults.set(clean.hasSuffix("/") ? String(clean.dropLast()) : clean, forKey: Self.baseURLStorageKey)
@@ -403,6 +409,10 @@ public final class AlipayNowPayClient: @unchecked Sendable {
     public func loadCachedEntitlement() -> NowPayEntitlementState {
         guard let data = defaults.data(forKey: Self.cachedEntitlementKey),
               let decoded = try? JSONDecoder().decode(NowPayEntitlementState.self, from: data) else {
+            return .inactive
+        }
+        // Ignore stale local mock entitlements in production
+        if decoded.mode == "mock" && serverBaseURL == Self.defaultBaseURL {
             return .inactive
         }
         return decoded

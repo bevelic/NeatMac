@@ -58,7 +58,7 @@ public final class ProLicenseManager: @unchecked Sendable {
         let state = currentState()
         return (
             true,
-            L10n.t("NeatMac Pro 已激活（试运行体验阶段）", "NeatMac Pro activated (Trial Preview)"),
+            L10n.t("NeatMac Pro 已激活", "NeatMac Pro activated"),
             state
         )
     }

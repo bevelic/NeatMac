@@ -96,7 +96,7 @@ struct NeatProBadge: View {
                 Capsule()
                     .strokeBorder(Color.white.opacity(inverted ? 0.45 : 0.28), lineWidth: 0.6)
             )
-            .help(L10n.t("Pro 特性 · 当前试运行阶段限时免费开放体验", "Pro Feature · Free to try during preview phase"))
+            .help(L10n.t("NeatMac Pro 权益", "NeatMac Pro Feature"))
     }
 }
 

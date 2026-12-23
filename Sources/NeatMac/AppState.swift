@@ -1962,8 +1962,8 @@ public final class AppState {
         if preset.isProExclusive && !hasProEntitlement {
             pendingAppIconPresetAfterPurchase = preset
             statusMessage = L10n.t(
-                "「\(preset.title)」为 Pro 个性图标，请先通过支付宝即刻收解锁 Pro 权益",
-                "\(preset.title) is a Pro icon. Unlock NeatMac Pro via Alipay NowPay first."
+                "「\(preset.title)」需要 NeatMac Pro，请先解锁后切换",
+                "\(preset.title) requires NeatMac Pro."
             )
             return false
         }
@@ -2016,16 +2016,16 @@ public final class AppState {
                 if let pendingIcon = pendingAppIconPresetAfterPurchase {
                     pendingAppIconPresetAfterPurchase = nil
                     appIconPreset = pendingIcon
-                    statusMessage = L10n.t("支付宝权益校验通过，已自动切换为「\(pendingIcon.title)」图标！", "Alipay Pro verified! Switched to \(pendingIcon.title) icon.")
+                    statusMessage = L10n.t("支付已确认，已自动切换为「\(pendingIcon.title)」图标", "Pro unlocked — switched to \(pendingIcon.title) icon.")
                 } else {
-                    statusMessage = L10n.t("支付宝即刻收权益校验通过，Pro 权益已生效", "Alipay NowPay entitlement verified — Pro is active")
+                    statusMessage = L10n.t("NeatMac Pro 权益已生效", "NeatMac Pro is active")
                 }
             } else if withRetry {
-                statusMessage = L10n.t("暂未检测到已支付订单，如刚付款请稍候几秒再试", "No paid entitlement detected yet; if you just paid, retry in a few seconds")
+                statusMessage = L10n.t("暂未查到已支付订单，如刚付款请稍候再试", "No paid order found yet; if you just paid, retry in a moment")
             }
         } catch {
             nowPayErrorMessage = error.localizedDescription
-            statusMessage = L10n.t("权益校验失败：\(error.localizedDescription)", "Entitlement check failed: \(error.localizedDescription)")
+            statusMessage = L10n.t("刷新状态失败：\(error.localizedDescription)", "Status check failed: \(error.localizedDescription)")
         }
     }
 
@@ -2069,12 +2069,12 @@ public final class AppState {
                     skuTitle: displaySkuTitle ?? sku?.title ?? "",
                     priceYuan: sku?.priceYuan ?? ""
                 )
-                statusMessage = L10n.t("请使用手机支付宝扫描二维码完成支付", "Scan the QR code with Alipay on your phone to complete payment")
+                statusMessage = L10n.t("请使用手机支付宝扫码完成付款", "Scan the QR code with Alipay on your phone to pay")
             } else if let webURL = order.webBrowserURL {
                 NSWorkspace.shared.open(webURL)
                 statusMessage = L10n.t(
-                    "已在浏览器打开收银台，支付完成后请点击「我已完成支付 · 校验权益」",
-                    "Opened checkout in your browser. Click Verify Entitlement after paying."
+                    "已在浏览器打开收银台，付款完成后请点击「我已完成支付」",
+                    "Opened checkout in your browser. Click Verify Payment after paying."
                 )
             } else {
                 activeNowPayCheckout = ActiveNowPayCheckout(

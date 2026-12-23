@@ -204,7 +204,7 @@ struct PhotoCleanerView: View {
                     iconTint: accent,
                     maxTitleWidth: 280,
                     showProBadge: true,
-                    helpText: L10n.t("Pro 特性（试运行免费）· 切换已配置的视觉模型或打开模型设置", "Pro Feature (Free in Preview) · Switch configured vision models or open settings")
+                    helpText: L10n.t("切换已配置的识图模型或打开模型设置", "Switch configured vision models or open settings")
                 ) {
                     if state.photoAIProfiles.isEmpty {
                         Text(L10n.t("尚未配置识图模型", "No vision models configured"))
@@ -801,8 +801,8 @@ struct PhotoCleanerView: View {
                         .disabled(!canCompare)
                         .keyboardShortcut("c", modifiers: [])
                         .help(canCompare
-                              ? L10n.t("Pro 特性（试运行免费）· 打开大屏并排/田字格对比视图（快捷键 C）", "Pro Feature (Free in Preview) · Open large multi-photo compare view (C)")
-                              : L10n.t("Pro 特性（试运行免费）· 请先单击下方照片选择 2~4 张后再点击对比", "Pro Feature (Free in Preview) · Click 2–4 photos below to compare"))
+                              ? L10n.t("打开多图对比视图（快捷键 C）", "Open multi-photo compare view (C)")
+                              : L10n.t("请先单击选择 2～4 张照片后再对比", "Select 2–4 photos below to compare"))
                     }
 
                     if let recID = group.recommendedBestID {
