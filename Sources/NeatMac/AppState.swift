@@ -205,7 +205,16 @@ public final class AppState {
     public var nowPayMode: String = "live"
     public var nowPayProducts: [NowPayProductInfo] = []
     public var nowPayEntitlement: NowPayEntitlementState
+    public struct ActiveNowPayCheckout: Identifiable, Equatable {
+        public var id: String { order.outRequestNo }
+        public let order: NowPayPurchaseOrder
+        public let productTitle: String
+        public let skuTitle: String
+        public let priceYuan: String
+    }
+
     public var lastNowPayOrder: NowPayPurchaseOrder?
+    public var activeNowPayCheckout: ActiveNowPayCheckout?
     public var nowPayErrorMessage: String?
     public var isLoadingNowPayProducts = false
     public var isConsultingNowPay = false
@@ -2037,7 +2046,7 @@ public final class AppState {
         }
     }
 
-    public func startNowPayPurchase(product: NowPayProductInfo, skuId: String? = nil) async {
+    public func startNowPayPurchase(product: NowPayProductInfo, sku: NowPaySkuInfo? = nil, displaySkuTitle: String? = nil) async {
         guard !isCreatingNowPayOrder else { return }
         isCreatingNowPayOrder = true
         nowPayErrorMessage = nil
@@ -2045,16 +2054,34 @@ public final class AppState {
         do {
             let order = try await nowPayClient.createPurchase(
                 outProductId: product.outProductId,
-                skuId: skuId,
+                skuId: sku?.skuId,
                 externalBuyerId: nowPayBuyerID
             )
             lastNowPayOrder = order
             nowPayMode = order.mode
-            if let url = URL(string: order.purchaseUrl) {
-                NSWorkspace.shared.open(url)
+
+            // In Live mode (or whenever Alipay returns `purchase_qr_code`), present the native QR payment sheet
+            // instead of invoking `alipays://` (which macOS cannot open).
+            if let qr = order.purchaseQrCode, !qr.isEmpty {
+                activeNowPayCheckout = ActiveNowPayCheckout(
+                    order: order,
+                    productTitle: product.title,
+                    skuTitle: displaySkuTitle ?? sku?.title ?? "",
+                    priceYuan: sku?.priceYuan ?? ""
+                )
+                statusMessage = L10n.t("请使用手机支付宝扫描二维码完成支付", "Scan the QR code with Alipay on your phone to complete payment")
+            } else if let webURL = order.webBrowserURL {
+                NSWorkspace.shared.open(webURL)
                 statusMessage = L10n.t(
-                    "已在浏览器打开支付宝收银台，支付完成后请点击「我已完成支付 · 校验权益」",
-                    "Opened Alipay checkout in your browser. Click Verify Entitlement after paying."
+                    "已在浏览器打开收银台，支付完成后请点击「我已完成支付 · 校验权益」",
+                    "Opened checkout in your browser. Click Verify Entitlement after paying."
+                )
+            } else {
+                activeNowPayCheckout = ActiveNowPayCheckout(
+                    order: order,
+                    productTitle: product.title,
+                    skuTitle: displaySkuTitle ?? sku?.title ?? "",
+                    priceYuan: sku?.priceYuan ?? ""
                 )
             }
         } catch {

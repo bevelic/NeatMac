@@ -141,13 +141,83 @@ public struct NowPayPurchaseOrder: Codable, Equatable, Sendable {
     public let outRequestNo: String
     public let outProductId: String
     public let purchaseUrl: String
+    public let purchaseQrCode: String?
+    public let expireTime: String?
     public let mode: String
+
+    /// Returns an HTTPS QR/web URL suitable for macOS QR rendering or default browser opening (never `alipays://`).
+    public var scannableURL: String {
+        if let qr = purchaseQrCode, !qr.isEmpty {
+            return qr
+        }
+        return purchaseUrl
+    }
+
+    public var webBrowserURL: URL? {
+        if let qr = purchaseQrCode, qr.hasPrefix("http://") || qr.hasPrefix("https://"), let url = URL(string: qr) {
+            return url
+        }
+        if purchaseUrl.hasPrefix("http://") || purchaseUrl.hasPrefix("https://"), let url = URL(string: purchaseUrl) {
+            return url
+        }
+        return nil
+    }
+
+    public init(
+        outRequestNo: String,
+        outProductId: String,
+        purchaseUrl: String,
+        purchaseQrCode: String? = nil,
+        expireTime: String? = nil,
+        mode: String = "live"
+    ) {
+        self.outRequestNo = outRequestNo
+        self.outProductId = outProductId
+        self.purchaseUrl = purchaseUrl
+        self.purchaseQrCode = purchaseQrCode
+        self.expireTime = expireTime
+        self.mode = mode
+    }
+
+    private struct RawPayload: Codable {
+        let purchaseQrCode: String?
+        let expireTime: String?
+
+        enum CodingKeys: String, CodingKey {
+            case purchaseQrCode = "purchase_qr_code"
+            case expireTime = "expire_time"
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case outRequestNo = "out_request_no"
         case outProductId = "out_product_id"
         case purchaseUrl = "purchase_url"
+        case purchaseQrCode = "purchase_qr_code"
+        case expireTime = "expire_time"
+        case raw
         case mode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.outRequestNo = try c.decode(String.self, forKey: .outRequestNo)
+        self.outProductId = try c.decode(String.self, forKey: .outProductId)
+        self.purchaseUrl = try c.decodeIfPresent(String.self, forKey: .purchaseUrl) ?? ""
+        self.mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "live"
+        let rawObj = try c.decodeIfPresent(RawPayload.self, forKey: .raw)
+        self.purchaseQrCode = try c.decodeIfPresent(String.self, forKey: .purchaseQrCode) ?? rawObj?.purchaseQrCode
+        self.expireTime = try c.decodeIfPresent(String.self, forKey: .expireTime) ?? rawObj?.expireTime
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(outRequestNo, forKey: .outRequestNo)
+        try c.encode(outProductId, forKey: .outProductId)
+        try c.encode(purchaseUrl, forKey: .purchaseUrl)
+        try c.encodeIfPresent(purchaseQrCode, forKey: .purchaseQrCode)
+        try c.encodeIfPresent(expireTime, forKey: .expireTime)
+        try c.encode(mode, forKey: .mode)
     }
 }
 
@@ -375,7 +445,7 @@ public final class AlipayNowPayClient: @unchecked Sendable {
             payload["skuId"] = skuId
         }
         let order: NowPayPurchaseOrder = try await post(path: "/api/nowpay/purchase", body: payload)
-        guard !order.purchaseUrl.isEmpty else {
+        guard !order.scannableURL.isEmpty else {
             throw AlipayNowPayError.missingPurchaseURL
         }
         return order

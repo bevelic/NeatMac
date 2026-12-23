@@ -1,3 +1,5 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import NeatMacCore
 import SwiftUI
 
@@ -177,6 +179,15 @@ struct SettingsAndPermissionsView: View {
             if state.lastNowPayOrder != nil && !state.hasProEntitlement {
                 Task { await state.consultNowPayEntitlement(withRetry: false) }
             }
+        }
+        .sheet(item: $state.activeNowPayCheckout) { checkout in
+            AlipayQRCodeCheckoutSheet(
+                state: state,
+                checkout: checkout,
+                onClose: {
+                    state.activeNowPayCheckout = nil
+                }
+            )
         }
     }
 
@@ -1330,7 +1341,7 @@ struct SettingsAndPermissionsView: View {
                         }
                         Spacer()
                         Button {
-                            Task { await state.startNowPayPurchase(product: product, skuId: sku.skuId) }
+                            Task { await state.startNowPayPurchase(product: product, sku: sku, displaySkuTitle: displaySkuTitle) }
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "qrcode.viewfinder")
@@ -1380,5 +1391,183 @@ struct SettingsAndPermissionsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .neatCard(cornerRadius: 13)
+    }
+}
+
+// MARK: - Native Alipay QR Code Checkout Sheet (with Auto-Polling Entitlement Check)
+
+private struct AlipayQRCodeCheckoutSheet: View {
+    @Bindable var state: AppState
+    let checkout: AppState.ActiveNowPayCheckout
+    let onClose: () -> Void
+
+    @State private var isPaidVerified = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let alipayGradient = LinearGradient(
+        colors: [Color(red: 0.09, green: 0.47, blue: 1.0), Color(red: 0.02, green: 0.71, blue: 0.83)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    var body: some View {
+        VStack(spacing: 18) {
+            // Header
+            HStack {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(alipayGradient)
+                            .frame(width: 34, height: 34)
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("支付宝扫码支付", "Pay with Alipay QR"))
+                            .font(.headline)
+                        Text(checkout.productTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if isPaidVerified {
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 56))
+                        .foregroundStyle(NeatTheme.brandEmerald)
+                    Text(L10n.t("支付成功，Pro 权益已生效！", "Payment Verified — Pro Unlocked!"))
+                        .font(.title3.bold())
+                    Text(L10n.t("已解锁全部 6 款个性应用图标，窗口即将自动关闭。", "All 6 custom app icons are now unlocked."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(height: 240)
+            } else {
+                // Price & SKU summary
+                VStack(spacing: 4) {
+                    if !checkout.priceYuan.isEmpty {
+                        Text("¥\(checkout.priceYuan)")
+                            .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(NeatTheme.brandBlue)
+                    }
+                    if !checkout.skuTitle.isEmpty {
+                        Text(checkout.skuTitle)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                // Native Scannable QR Code
+                if let qrImage = Self.generateQRCode(from: checkout.order.scannableURL) {
+                    Image(nsImage: qrImage)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 210, height: 210)
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.white)
+                                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 14, y: 6)
+                        )
+                }
+
+                VStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(L10n.t("请打开手机支付宝「扫一扫」完成付款，支付后将自动识别", "Scan with Alipay on your phone — unlocks automatically once paid"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let expire = checkout.order.expireTime, !expire.isEmpty {
+                        Text(L10n.t("二维码有效期至 \(expire)", "Valid until \(expire)"))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+
+            // Action Buttons
+            HStack(spacing: 10) {
+                if let webURL = checkout.order.webBrowserURL {
+                    Button {
+                        NSWorkspace.shared.open(webURL)
+                    } label: {
+                        Label(L10n.t("在浏览器打开", "Open in Browser"), systemImage: "safari")
+                    }
+                    .buttonStyle(NeatSecondaryButtonStyle())
+                }
+
+                Spacer()
+
+                Button {
+                    Task {
+                        await state.consultNowPayEntitlement(withRetry: false)
+                        if state.hasProEntitlement {
+                            withAnimation(NeatTheme.snappySpring) {
+                                isPaidVerified = true
+                            }
+                            try? await Task.sleep(nanoseconds: 1_400_000_000)
+                            onClose()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if state.isConsultingNowPay {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "checkmark.shield.fill")
+                        }
+                        Text(L10n.t("我已完成支付 · 立即校验", "Verify Payment"))
+                    }
+                }
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: alipayGradient))
+                .disabled(state.isConsultingNowPay || isPaidVerified)
+            }
+        }
+        .padding(22)
+        .frame(width: 420)
+        .task(id: checkout.id) {
+            // Auto-poll entitlement every 3 seconds while QR checkout sheet is open
+            for _ in 0..<120 {
+                if Task.isCancelled || isPaidVerified { break }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if Task.isCancelled || isPaidVerified { break }
+                await state.consultNowPayEntitlement(withRetry: false)
+                if state.hasProEntitlement {
+                    withAnimation(NeatTheme.snappySpring) {
+                        isPaidVerified = true
+                    }
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    onClose()
+                    break
+                }
+            }
+        }
+    }
+
+    private static func generateQRCode(from text: String) -> NSImage? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let outputImage = filter.outputImage else { return nil }
+        let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: 210, height: 210))
     }
 }

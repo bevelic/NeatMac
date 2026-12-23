@@ -734,5 +734,24 @@ struct NeatMacCoreTests {
         let r2 = AlipayNowPayClient.makeIdempotentRequestNo(prefix: "buy")
         #expect(r1.hasPrefix("buy_"))
         #expect(r1 != r2)
+
+        // Verify live Alipay purchase response decoding (`raw.purchase_qr_code` preferred over `alipays://`)
+        let liveJSON = """
+        {
+          "out_request_no": "buy_live_001",
+          "out_product_id": "DIRECT_0daad976734d3920845577adfcbf7276",
+          "purchase_url": "alipays://platformapi/startapp?appId=2021006180624128",
+          "raw": {
+            "purchase_qr_code": "https://mobilecodec.alipay.com/show.htm?code=test123",
+            "expire_time": "2026-12-23 21:27:51"
+          },
+          "mode": "live"
+        }
+        """
+        let decodedOrder = try! JSONDecoder().decode(NowPayPurchaseOrder.self, from: Data(liveJSON.utf8))
+        #expect(decodedOrder.purchaseQrCode == "https://mobilecodec.alipay.com/show.htm?code=test123")
+        #expect(decodedOrder.expireTime == "2026-12-23 21:27:51")
+        #expect(decodedOrder.scannableURL == "https://mobilecodec.alipay.com/show.htm?code=test123")
+        #expect(decodedOrder.webBrowserURL?.absoluteString == "https://mobilecodec.alipay.com/show.htm?code=test123")
     }
 }

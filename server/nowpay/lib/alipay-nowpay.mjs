@@ -302,6 +302,8 @@ export class NowPayDirectService {
       out_request_no: outRequestNo,
       out_product_id: outProductId,
       purchase_url: res.purchase_url || res.pay_url || res.url || '',
+      purchase_qr_code: res.purchase_qr_code || null,
+      expire_time: res.expire_time || null,
       raw: res,
       mode: 'live',
     };
