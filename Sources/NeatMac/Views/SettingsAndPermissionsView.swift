@@ -167,8 +167,20 @@ struct SettingsAndPermissionsView: View {
         .onAppear {
             state.refreshSystemPermissions()
             accountInput = state.nowPayAccountIdentifier
+            if state.openSettingsProTabOnAppear {
+                selectedTab = .pro
+                state.openSettingsProTabOnAppear = false
+            }
             Task {
                 await state.refreshNowPayProducts()
+            }
+        }
+        .onChange(of: state.openSettingsProTabOnAppear) { _, shouldOpenPro in
+            if shouldOpenPro {
+                withAnimation(NeatTheme.snappySpring) {
+                    selectedTab = .pro
+                }
+                state.openSettingsProTabOnAppear = false
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -391,11 +403,14 @@ struct SettingsAndPermissionsView: View {
 
     private func themePresetCard(_ preset: AppThemePreset) -> some View {
         let isSelected = state.appThemePreset == preset
+        let isLocked = preset.isProExclusive && !state.hasProEntitlement
         let colors = preset.previewColors
 
         return Button {
             withAnimation(NeatTheme.snappySpring) {
-                state.appThemePreset = preset
+                if !state.selectThemePreset(preset) {
+                    selectedTab = .pro
+                }
             }
         } label: {
             VStack(alignment: .leading, spacing: 10) {
@@ -480,9 +495,15 @@ struct SettingsAndPermissionsView: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(isSelected ? colors[1] : Color.secondary.opacity(0.4))
+                    if isLocked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(NeatTheme.brandAmber)
+                    } else {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(isSelected ? colors[1] : Color.secondary.opacity(0.4))
+                    }
                 }
             }
             .padding(12)
@@ -972,7 +993,7 @@ struct SettingsAndPermissionsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text(L10n.t("当前仅个性应用图标需要 Pro，其余清理与工具功能均免费使用。", "Only custom app icons require Pro right now; all cleaning and utility tools remain free."))
+                            Text(L10n.t("解锁专属主题、个性应用图标、AI 智能选片、多图并排对比与一键批量更新，其余清理与工具免费使用。", "Unlock Pro themes, custom app icons, AI photo selection, multi-photo compare, and batch app updates. All other cleaning tools remain free."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1329,8 +1350,11 @@ struct SettingsAndPermissionsView: View {
                             return L10n.t("年付（1 年）", "Annual (365 days)")
                         }
                         if let priceVal = Double(sku.priceYuan) {
-                            if priceVal < 10 {
-                                return L10n.t("限时特价（1 周）", "Weekly Special (7 days)")
+                            let sortedPrices = product.skus.compactMap { Double($0.priceYuan) }.sorted()
+                            if priceVal <= 3 {
+                                return L10n.t("限时特价", "Special Offer")
+                            } else if sortedPrices.count == 2, let lowest = sortedPrices.first, abs(priceVal - lowest) < 0.01 {
+                                return L10n.t("月付（1 个月）", "Monthly (30 days)")
                             } else if priceVal <= 30 {
                                 return L10n.t("月付（1 个月）", "Monthly (30 days)")
                             } else {
@@ -1460,7 +1484,7 @@ private struct AlipayQRCodeCheckoutSheet: View {
                         .foregroundStyle(NeatTheme.brandEmerald)
                     Text(L10n.t("已解锁 NeatMac Pro", "NeatMac Pro Unlocked"))
                         .font(.title3.bold())
-                    Text(L10n.t("已解锁全部 6 款个性应用图标，窗口即将自动关闭。", "All 6 custom app icons are now unlocked."))
+                    Text(L10n.t("已解锁全部 Pro 专属权益，窗口即将自动关闭。", "All Pro features are now unlocked."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

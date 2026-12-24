@@ -214,6 +214,7 @@ struct PhotoCleanerView: View {
                             ForEach(state.photoAIProfiles) { profile in
                                 let isActive = profile.id == state.activePhotoAIProfile?.id
                                 Button {
+                                    guard state.requireProEntitlement(featureName: L10n.t("AI 智能选片", "AI Photo Selection")) else { return }
                                     state.setActivePhotoAIProfile(profile.id)
                                     state.statusMessage = "已切换识图模型为「\(profile.name)」"
                                 } label: {
@@ -229,6 +230,7 @@ struct PhotoCleanerView: View {
                     Divider()
 
                     Button {
+                        guard state.requireProEntitlement(featureName: L10n.t("AI 智能选片", "AI Photo Selection")) else { return }
                         state.showPhotoAISettingsSheet = true
                     } label: {
                         Label(L10n.t("配置模型…", "Configure Models…"), systemImage: "slider.horizontal.3")
@@ -785,6 +787,7 @@ struct PhotoCleanerView: View {
                         }
                         Button {
                             guard canCompare else { return }
+                            guard state.requireProEntitlement(featureName: L10n.t("多图并排对比", "Multi-Photo Compare")) else { return }
                             multiCompareSession = PhotoMultiCompareSession(group: group, initialPhotoIDs: validCompareIDs)
                         } label: {
                             HStack(spacing: 5) {

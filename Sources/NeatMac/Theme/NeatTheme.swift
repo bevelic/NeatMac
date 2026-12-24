@@ -38,6 +38,10 @@ public enum AppThemePreset: String, CaseIterable, Identifiable, Sendable {
         colorScheme == .dark
     }
 
+    public var isProExclusive: Bool {
+        self == .auroraGlass || self == .dawnIvory
+    }
+
     public var canvasBaseColor: Color {
         switch self {
         case .midnightDark: return Color(red: 0.085, green: 0.095, blue: 0.125)

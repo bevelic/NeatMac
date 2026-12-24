@@ -676,14 +676,14 @@ public final class AlipayNowPayClient: @unchecked Sendable {
     private func get<T: Decodable>(path: String) async throws -> T {
         var req = URLRequest(url: try makeURL(path: path))
         req.httpMethod = "GET"
-        req.timeoutInterval = 12
+        req.timeoutInterval = 25
         return try await perform(req)
     }
 
     private func post<Body: Encodable, T: Decodable>(path: String, body: Body) async throws -> T {
         var req = URLRequest(url: try makeURL(path: path))
         req.httpMethod = "POST"
-        req.timeoutInterval = 15
+        req.timeoutInterval = 30
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
         return try await perform(req)

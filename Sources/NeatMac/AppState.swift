@@ -220,6 +220,7 @@ public final class AppState {
     public var isConsultingNowPay = false
     public var isCreatingNowPayOrder = false
     public var pendingAppIconPresetAfterPurchase: AppIconPreset?
+    public var openSettingsProTabOnAppear = false
     public var requiresOnlineProReverification = false
     public var proOfflineDaysCount = 0
 
@@ -542,6 +543,8 @@ public final class AppState {
         if isTrashMonitorEnabled {
             startTrashMonitor()
         }
+
+        revertProExclusiveAppearanceIfNeeded()
 
         // Background Pro status verification: runs silently every 7 days; keeps last state on network failure;
         // prompts user to reconnect if offline for more than 14 days.
@@ -1509,6 +1512,7 @@ public final class AppState {
     }
 
     public func prepareAIBatchAnalysis(forceReanalyze: Bool = false) {
+        guard requireProEntitlement(featureName: L10n.t("AI 智能选片", "AI Photo Selection")) else { return }
         guard !isAnalyzingPhotosWithAI, !similarPhotoGroups.isEmpty else { return }
         guard let profile = activePhotoAIProfile else {
             showPhotoAISettingsSheet = true
@@ -1637,6 +1641,7 @@ public final class AppState {
     }
 
     public func analyzeSinglePhotoGroup(_ group: SimilarPhotoGroup, forceReanalyze: Bool = true) async {
+        guard requireProEntitlement(featureName: L10n.t("AI 智能选片", "AI Photo Selection")) else { return }
         guard analyzingSinglePhotoGroupID == nil, !isAnalyzingPhotosWithAI else { return }
         guard let profile = activePhotoAIProfile else {
             showPhotoAISettingsSheet = true
@@ -1986,9 +1991,7 @@ public final class AppState {
             )
             if !res.ok {
                 proLicenseState = proLicenseManager.deactivate()
-                if !hasProEntitlement && appIconPreset.isProExclusive {
-                    appIconPreset = .classic
-                }
+                revertProExclusiveAppearanceIfNeeded()
                 statusMessage = res.error ?? L10n.t("授权码校验未通过", "License verification failed")
             } else {
                 let isoFrac = ISO8601DateFormatter()
@@ -2009,13 +2012,48 @@ public final class AppState {
 
     public func deactivateProLicense() {
         proLicenseState = proLicenseManager.deactivate()
-        if !hasProEntitlement && appIconPreset.isProExclusive {
-            appIconPreset = .classic
-        }
+        revertProExclusiveAppearanceIfNeeded()
         statusMessage = L10n.t("已退出激活码状态", "License key deactivated")
     }
 
     // MARK: - App Icon Entitlement Gate & Alipay NowPay Direct
+
+    /// Enforces Pro entitlement for gated Pro features; if not unlocked, redirects user to Settings -> NeatMac Pro.
+    @discardableResult
+    public func requireProEntitlement(featureName: String) -> Bool {
+        if hasProEntitlement {
+            return true
+        }
+        openSettingsProTabOnAppear = true
+        selectedSection = .settings
+        statusMessage = L10n.t(
+            "「\(featureName)」为 NeatMac Pro 专属功能，请先解锁后使用",
+            "\(featureName) requires NeatMac Pro."
+        )
+        return false
+    }
+
+    /// Attempts to switch the theme preset. Returns `true` if allowed and applied;
+    /// returns `false` if the theme requires Pro entitlement.
+    @discardableResult
+    public func selectThemePreset(_ preset: AppThemePreset) -> Bool {
+        if preset.isProExclusive && !hasProEntitlement {
+            requireProEntitlement(featureName: L10n.t("「\(preset.title)」主题", "\(preset.title) Theme"))
+            return false
+        }
+        appThemePreset = preset
+        return true
+    }
+
+    private func revertProExclusiveAppearanceIfNeeded() {
+        guard !hasProEntitlement else { return }
+        if appIconPreset.isProExclusive {
+            appIconPreset = .classic
+        }
+        if appThemePreset.isProExclusive {
+            appThemePreset = appThemePreset.isDark ? .midnightDark : .pureLight
+        }
+    }
 
     /// Attempts to switch the App Icon. Returns `true` if allowed and applied;
     /// returns `false` if the icon requires Pro entitlement (caller should direct user to Pro tab).
@@ -2087,9 +2125,7 @@ public final class AppState {
             requiresOnlineProReverification = false
             proOfflineDaysCount = 0
 
-            if !hasProEntitlement && appIconPreset.isProExclusive {
-                appIconPreset = .classic
-            }
+            revertProExclusiveAppearanceIfNeeded()
 
             if result.deviceLimitExceeded == true {
                 if !silent {
@@ -2118,19 +2154,24 @@ public final class AppState {
             proOfflineDaysCount = daysOffline
             if nowPayClient.isOfflineGraceExpired() {
                 requiresOnlineProReverification = true
-                if appIconPreset.isProExclusive && !proLicenseState.isActivated {
-                    appIconPreset = .classic
-                }
+                revertProExclusiveAppearanceIfNeeded()
                 statusMessage = L10n.t(
                     "NeatMac Pro 已离线超过 14 天，请联网验证激活状态以继续使用 Pro 权益",
                     "NeatMac Pro has been offline for over 14 days — please reconnect to verify your license"
                 )
             } else if !silent {
                 nowPayErrorMessage = error.localizedDescription
-                statusMessage = L10n.t(
-                    "网络异常，暂保留上次激活状态：\(error.localizedDescription)",
-                    "Network error — keeping last verified status: \(error.localizedDescription)"
-                )
+                if wasActiveBefore {
+                    statusMessage = L10n.t(
+                        "网络异常，暂保留上次激活状态：\(error.localizedDescription)",
+                        "Network error — keeping last verified status: \(error.localizedDescription)"
+                    )
+                } else {
+                    statusMessage = L10n.t(
+                        "刷新状态失败：\(error.localizedDescription)",
+                        "Status check failed: \(error.localizedDescription)"
+                    )
+                }
             }
         }
     }
@@ -2141,9 +2182,7 @@ public final class AppState {
             if deviceId == nowPayDeviceID {
                 nowPayClient.clearCachedEntitlement()
                 nowPayEntitlement = .inactive
-                if !hasProEntitlement && appIconPreset.isProExclusive {
-                    appIconPreset = .classic
-                }
+                revertProExclusiveAppearanceIfNeeded()
             }
             statusMessage = L10n.t("已解绑该设备席位", "Device seat unbound")
             await consultNowPayEntitlement(withRetry: false)
@@ -2318,6 +2357,7 @@ public final class AppState {
     }
 
     public func upgradeAllVisiblePackages() async {
+        guard requireProEntitlement(featureName: L10n.t("一键批量更新", "Batch App Updates")) else { return }
         guard !isUpgradingAllPackages else { return }
         let items = visiblePackageUpdates
         guard !items.isEmpty else { return }
