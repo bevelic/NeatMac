@@ -220,12 +220,14 @@ public final class AppState {
     public var isConsultingNowPay = false
     public var isCreatingNowPayOrder = false
     public var pendingAppIconPresetAfterPurchase: AppIconPreset?
+    public var requiresOnlineProReverification = false
+    public var proOfflineDaysCount = 0
 
     private static let nowPayAccountKey = "NeatMac.nowPay.accountIdentifier"
 
-    /// Unified Pro entitlement: active Alipay NowPay Direct purchase (lifetime or valid duration) OR activated key.
+    /// Unified Pro entitlement: active Alipay NowPay Direct purchase (within 14-day offline grace) OR activated key.
     public var hasProEntitlement: Bool {
-        nowPayEntitlement.isCurrentlyValid || proLicenseState.isActivated
+        (nowPayEntitlement.isCurrentlyValid && !requiresOnlineProReverification) || proLicenseState.isActivated
     }
 
     public var neatAppearance: NeatAppearance {
@@ -513,10 +515,12 @@ public final class AppState {
         self.nowPayAccountIdentifier = UserDefaults.standard.string(forKey: Self.nowPayAccountKey) ?? ""
         self.nowPayServerBaseURL = nowPayClient.serverBaseURL
         self.nowPayEntitlement = initialEntitlement
+        self.requiresOnlineProReverification = nowPayClient.isOfflineGraceExpired()
+        self.proOfflineDaysCount = nowPayClient.daysSinceLastVerification() ?? 0
 
         if let rawIcon = UserDefaults.standard.string(forKey: Self.appIconPresetKey),
            let iconPreset = AppIconPreset(rawValue: rawIcon),
-           (!iconPreset.isProExclusive || initialEntitlement.isCurrentlyValid || initialLicense.isActivated) {
+           (!iconPreset.isProExclusive || (initialEntitlement.isCurrentlyValid && !nowPayClient.isOfflineGraceExpired()) || initialLicense.isActivated) {
             self.appIconPreset = iconPreset
         } else {
             self.appIconPreset = .classic
@@ -537,6 +541,12 @@ public final class AppState {
 
         if isTrashMonitorEnabled {
             startTrashMonitor()
+        }
+
+        // Background Pro status verification: runs silently every 7 days; keeps last state on network failure;
+        // prompts user to reconnect if offline for more than 14 days.
+        Task { @MainActor [weak self] in
+            await self?.checkProEntitlementInBackgroundIfNeeded()
         }
     }
 
@@ -2039,10 +2049,23 @@ public final class AppState {
         }
     }
 
-    public func consultNowPayEntitlement(withRetry: Bool = false) async {
+    /// Periodic background check: refreshes Pro entitlement silently every 7 days.
+    /// If network fails, preserves last cached state; if offline > 14 days, prompts user to reconnect.
+    public func checkProEntitlementInBackgroundIfNeeded() async {
+        guard nowPayEntitlement.isCurrentlyValid else { return }
+        proOfflineDaysCount = nowPayClient.daysSinceLastVerification() ?? 0
+
+        guard nowPayClient.needsBackgroundRefresh() else { return }
+        await consultNowPayEntitlement(withRetry: false, silent: true)
+    }
+
+    public func consultNowPayEntitlement(withRetry: Bool = false, silent: Bool = false) async {
         guard !isConsultingNowPay else { return }
         isConsultingNowPay = true
-        nowPayErrorMessage = nil
+        if !silent {
+            nowPayErrorMessage = nil
+        }
+        let wasActiveBefore = nowPayEntitlement.isCurrentlyValid
         defer { isConsultingNowPay = false }
         do {
             let result: NowPayEntitlementState
@@ -2061,23 +2084,54 @@ public final class AppState {
             }
             nowPayEntitlement = result
             nowPayMode = result.mode
+            requiresOnlineProReverification = false
+            proOfflineDaysCount = 0
+
+            if !hasProEntitlement && appIconPreset.isProExclusive {
+                appIconPreset = .classic
+            }
 
             if result.deviceLimitExceeded == true {
-                statusMessage = result.error ?? L10n.t("已达到最多 3 台设备上限，请先解绑旧设备后再试", "Reached 3-device limit; unbind an older Mac first")
+                if !silent {
+                    statusMessage = result.error ?? L10n.t("已达到最多 3 台设备上限，请先解绑旧设备后再试", "Reached 3-device limit; unbind an older Mac first")
+                }
             } else if result.isCurrentlyValid {
+                lastNowPayOrder = nil
                 if let pendingIcon = pendingAppIconPresetAfterPurchase {
                     pendingAppIconPresetAfterPurchase = nil
                     appIconPreset = pendingIcon
                     statusMessage = L10n.t("支付已确认，已自动切换为「\(pendingIcon.title)」图标", "Pro unlocked — switched to \(pendingIcon.title) icon.")
-                } else {
-                    statusMessage = L10n.t("NeatMac Pro 权益已生效", "NeatMac Pro is active")
+                } else if !silent {
+                    statusMessage = L10n.t("\(result.planSummaryTitle) 权益已生效", "\(result.planSummaryTitle) is active")
                 }
-            } else if withRetry {
-                statusMessage = L10n.t("暂未查到已支付订单，如刚付款请稍候再试", "No paid order found yet; if you just paid, retry in a moment")
+            } else if !silent {
+                if wasActiveBefore {
+                    lastNowPayOrder = nil
+                    statusMessage = L10n.t("当前订阅已失效或已退款，Pro 权益已同步更新", "Your subscription has expired or been refunded; Pro status updated")
+                } else if withRetry {
+                    statusMessage = L10n.t("暂未查到已支付订单，如刚付款请稍候再试", "No paid order found yet; if you just paid, retry in a moment")
+                }
             }
         } catch {
-            nowPayErrorMessage = error.localizedDescription
-            statusMessage = L10n.t("刷新状态失败：\(error.localizedDescription)", "Status check failed: \(error.localizedDescription)")
+            // Network/server failure: keep previous cached entitlement intact (never strip Pro on transient offline errors).
+            let daysOffline = nowPayClient.daysSinceLastVerification() ?? 0
+            proOfflineDaysCount = daysOffline
+            if nowPayClient.isOfflineGraceExpired() {
+                requiresOnlineProReverification = true
+                if appIconPreset.isProExclusive && !proLicenseState.isActivated {
+                    appIconPreset = .classic
+                }
+                statusMessage = L10n.t(
+                    "NeatMac Pro 已离线超过 14 天，请联网验证激活状态以继续使用 Pro 权益",
+                    "NeatMac Pro has been offline for over 14 days — please reconnect to verify your license"
+                )
+            } else if !silent {
+                nowPayErrorMessage = error.localizedDescription
+                statusMessage = L10n.t(
+                    "网络异常，暂保留上次激活状态：\(error.localizedDescription)",
+                    "Network error — keeping last verified status: \(error.localizedDescription)"
+                )
+            }
         }
     }
 

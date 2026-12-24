@@ -894,6 +894,31 @@ struct SettingsAndPermissionsView: View {
         )
 
         return VStack(alignment: .leading, spacing: 14) {
+            if state.requiresOnlineProReverification {
+                HStack(spacing: 12) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(NeatTheme.brandAmber)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("离线已超过 14 天，请联网验证激活状态", "Offline for over 14 days — reconnect to verify"))
+                            .font(.subheadline.weight(.semibold))
+                        Text(L10n.t("NeatMac 每 7 天静默同步一次权益，离线超过 14 天需联网确认后恢复 Pro 权益。", "NeatMac syncs status silently every 7 days and requires online verification after 14 days offline."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        Task { await state.consultNowPayEntitlement(withRetry: false) }
+                    } label: {
+                        Label(L10n.t("立即联网验证", "Verify Now"), systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(NeatPrimaryButtonStyle(gradient: alipayGradient))
+                    .disabled(state.isConsultingNowPay)
+                }
+                .padding(14)
+                .neatCard(cornerRadius: 14, isHighlighted: true, accent: NeatTheme.brandAmber)
+            }
+
             // Unified Status Banner (cleanly embeds pending-icon context without double stacked boxes)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 14) {
@@ -1473,7 +1498,7 @@ private struct AlipayQRCodeCheckoutSheet: View {
                 VStack(spacing: 4) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text(L10n.t("请打开手机支付宝「扫一扫」完成付款，支付后将自动识别", "Scan with Alipay on your phone — unlocks automatically once paid"))
+                        Text(L10n.t("请打开手机支付宝「扫一扫」直达确认订单页，支付后将自动识别", "Scan with Alipay on your phone to pay directly — unlocks automatically"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

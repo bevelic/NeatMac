@@ -148,12 +148,14 @@ public struct NowPayPurchaseOrder: Codable, Equatable, Sendable {
     public let expireTime: String?
     public let mode: String
 
-    /// Returns an HTTPS QR/web URL suitable for macOS QR rendering or default browser opening (never `alipays://`).
+    /// Returns the direct Alipay app scheme URL (`alipays://...`) for native QR rendering so Alipay's
+    /// scanner jumps straight to the payment confirmation sheet instead of an intermediate web QR page.
+    /// Falls back to `purchaseQrCode` if `purchaseUrl` is empty.
     public var scannableURL: String {
-        if let qr = purchaseQrCode, !qr.isEmpty {
-            return qr
+        if !purchaseUrl.isEmpty {
+            return purchaseUrl
         }
-        return purchaseUrl
+        return purchaseQrCode ?? ""
     }
 
     public var webBrowserURL: URL? {
@@ -315,6 +317,16 @@ public struct NowPayEntitlementState: Codable, Equatable, Sendable {
         df.dateFormat = "yyyy-MM-dd"
         return df.string(from: date)
     }
+
+    public var planSummaryTitle: String {
+        if activePlan == "lifetime" {
+            return L10n.t("NeatMac Pro 终身版", "NeatMac Pro Lifetime")
+        }
+        if let until = formattedValidUntil {
+            return L10n.t("NeatMac Pro 订阅版（有效期至 \(until)）", "NeatMac Pro Subscription (valid until \(until))")
+        }
+        return L10n.t("NeatMac Pro 订阅版", "NeatMac Pro Subscription")
+    }
 }
 
 public struct NowPayQuotaBalance: Codable, Equatable, Sendable {
@@ -377,8 +389,14 @@ public enum AlipayNowPayError: LocalizedError, Sendable {
 /// authoritative entitlement consultation, and idempotent quota verification.
 public final class AlipayNowPayClient: @unchecked Sendable {
     public static let defaultBaseURL = "https://pay.bevelic.com"
+    /// Background entitlement re-verification interval (7 days).
+    public static let backgroundRefreshInterval: TimeInterval = 7 * 24 * 3600
+    /// Offline grace period before prompting the user to reconnect and re-verify (14 days).
+    public static let offlineGracePeriod: TimeInterval = 14 * 24 * 3600
+
     private static let baseURLStorageKey = "NeatMac.nowPay.serverBaseURL"
     private static let cachedEntitlementKey = "NeatMac.nowPay.cachedEntitlement"
+    private static let lastVerifiedAtKey = "NeatMac.nowPay.lastVerifiedAt"
 
     private let session: URLSession
     private let defaults: UserDefaults
@@ -421,14 +439,59 @@ public final class AlipayNowPayClient: @unchecked Sendable {
         return decoded
     }
 
-    public func saveCachedEntitlement(_ state: NowPayEntitlementState) {
+    public func loadLastVerifiedAt() -> Date? {
+        if defaults.object(forKey: Self.lastVerifiedAtKey) != nil {
+            let ts = defaults.double(forKey: Self.lastVerifiedAtKey)
+            if ts > 0 { return Date(timeIntervalSince1970: ts) }
+        }
+        // Fallback to cached state's `checkedAt` for users upgrading from older versions
+        let cached = loadCachedEntitlement()
+        if let raw = cached.checkedAt, !raw.isEmpty {
+            let isoFrac = ISO8601DateFormatter()
+            isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let parsed = isoFrac.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) {
+                return parsed
+            }
+        }
+        return nil
+    }
+
+    public func saveLastVerifiedAt(_ date: Date) {
+        defaults.set(date.timeIntervalSince1970, forKey: Self.lastVerifiedAtKey)
+    }
+
+    public func daysSinceLastVerification(now: Date = Date()) -> Int? {
+        guard let last = loadLastVerifiedAt() else { return nil }
+        return max(0, Int(floor(now.timeIntervalSince(last) / 86_400 + 1e-6)))
+    }
+
+    /// Returns true if a cached active Pro entitlement is due for its 7-day background check.
+    public func needsBackgroundRefresh(now: Date = Date()) -> Bool {
+        let cached = loadCachedEntitlement()
+        guard cached.isCurrentlyValid else { return false }
+        guard let last = loadLastVerifiedAt() else { return true }
+        return now.timeIntervalSince(last) >= Self.backgroundRefreshInterval
+    }
+
+    /// Returns true if a cached active Pro entitlement has been offline without a successful
+    /// verification for more than 14 days and requires the user to reconnect.
+    public func isOfflineGraceExpired(now: Date = Date()) -> Bool {
+        let cached = loadCachedEntitlement()
+        guard cached.isCurrentlyValid else { return false }
+        guard let last = loadLastVerifiedAt() else { return false }
+        return now.timeIntervalSince(last) > Self.offlineGracePeriod
+    }
+
+    public func saveCachedEntitlement(_ state: NowPayEntitlementState, verifiedAt: Date = Date()) {
         if let data = try? JSONEncoder().encode(state) {
             defaults.set(data, forKey: Self.cachedEntitlementKey)
         }
+        saveLastVerifiedAt(verifiedAt)
     }
 
     public func clearCachedEntitlement() {
         defaults.removeObject(forKey: Self.cachedEntitlementKey)
+        defaults.removeObject(forKey: Self.lastVerifiedAtKey)
     }
 
     public static func makeIdempotentRequestNo(prefix: String = "nm") -> String {

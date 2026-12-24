@@ -754,7 +754,9 @@ struct NeatMacCoreTests {
         #expect(r1.hasPrefix("buy_"))
         #expect(r1 != r2)
 
-        // Verify live Alipay purchase response decoding (`raw.purchase_qr_code` preferred over `alipays://`)
+        // Verify live Alipay purchase response decoding:
+        // - `scannableURL` prefers direct `alipays://` scheme so Alipay scanner jumps straight to order checkout
+        // - `webBrowserURL` prefers HTTPS `purchase_qr_code` for opening in browser
         let liveJSON = """
         {
           "out_request_no": "buy_live_001",
@@ -770,7 +772,20 @@ struct NeatMacCoreTests {
         let decodedOrder = try! JSONDecoder().decode(NowPayPurchaseOrder.self, from: Data(liveJSON.utf8))
         #expect(decodedOrder.purchaseQrCode == "https://mobilecodec.alipay.com/show.htm?code=test123")
         #expect(decodedOrder.expireTime == "2026-12-23 21:27:51")
-        #expect(decodedOrder.scannableURL == "https://mobilecodec.alipay.com/show.htm?code=test123")
+        #expect(decodedOrder.scannableURL == "alipays://platformapi/startapp?appId=2021006180624128")
         #expect(decodedOrder.webBrowserURL?.absoluteString == "https://mobilecodec.alipay.com/show.htm?code=test123")
+
+        // Verify 7-day background refresh interval & 14-day offline grace period
+        let baseNow = Date()
+        client.saveCachedEntitlement(lifetime, verifiedAt: baseNow)
+        #expect(!client.needsBackgroundRefresh(now: baseNow.addingTimeInterval(3 * 86_400)))
+        #expect(!client.isOfflineGraceExpired(now: baseNow.addingTimeInterval(3 * 86_400)))
+
+        #expect(client.needsBackgroundRefresh(now: baseNow.addingTimeInterval(8 * 86_400)))
+        #expect(!client.isOfflineGraceExpired(now: baseNow.addingTimeInterval(8 * 86_400)))
+
+        #expect(client.needsBackgroundRefresh(now: baseNow.addingTimeInterval(15 * 86_400)))
+        #expect(client.isOfflineGraceExpired(now: baseNow.addingTimeInterval(15 * 86_400)))
+        #expect(client.daysSinceLastVerification(now: baseNow.addingTimeInterval(15 * 86_400)) == 15)
     }
 }
