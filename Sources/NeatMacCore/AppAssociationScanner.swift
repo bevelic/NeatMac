@@ -22,13 +22,18 @@ public struct AppAssociationScanner: Sendable {
         var seenPaths = Set<String>()
 
         // 1. Add the .app bundle itself
+        // Only Apple system apps (or paths disallowed even with admin privilege) are locked.
+        // Third-party apps installed under /Applications (including root-owned App Store apps)
+        // are selectable by default and automatically elevate via admin privileges if needed.
         let appPath = app.url.standardizedFileURL.path
         seenPaths.insert(appPath)
-        let appManual = app.isSystemApp || !safetyPolicy.isUserWritable(app.url) || safetyPolicy.isSystemManagedPath(app.url)
+        let canDeleteAppDirectly = !app.isSystemApp && safetyPolicy.isUserWritable(app.url) && !safetyPolicy.isSystemManagedPath(app.url)
+        let canDeleteAppWithAdmin = !app.isSystemApp && safetyPolicy.canDeleteWithAdminPrivilege(app.url).allowed
+        let appManual = app.isSystemApp || (!canDeleteAppDirectly && !canDeleteAppWithAdmin)
         let appManualReason: String? = if app.isSystemApp {
             "Apple 系统应用受保护，不允许自动卸载"
-        } else if !safetyPolicy.isUserWritable(app.url) {
-            "当前用户无写入权限，需在 Finder 中手动移除"
+        } else if appManual {
+            "受系统路径保护，无法自动移除"
         } else {
             nil
         }

@@ -436,7 +436,7 @@ struct AppReportDetailView: View {
 
                             LazyVStack(spacing: 2) {
                                 ForEach(report.manualItems) { item in
-                                    let canToggle = !report.app.isSystemApp && item.category != .appBundle
+                                    let canToggle = !report.app.isSystemApp
                                     ScannedFileRow(
                                         item: item,
                                         isSelected: selectedIDs.contains(item.id),
