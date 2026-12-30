@@ -91,18 +91,96 @@ public struct UpdateChecker: Sendable {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
-                return .failed("服务器响应格式异常")
+                return await checkViaWebRedirect(currentVersion: currentVersion)
+                    ?? .failed("服务器响应格式异常")
             }
             if http.statusCode == 404 {
                 return .upToDate(currentVersion: currentVersion, latestVersion: currentVersion)
             }
-            guard (200...299).contains(http.statusCode) else {
-                return .failed("检查更新失败（HTTP \(http.statusCode)）")
+            if (200...299).contains(http.statusCode) {
+                return parseReleaseJSON(data: data, currentVersion: currentVersion)
             }
 
-            return parseReleaseJSON(data: data, currentVersion: currentVersion)
+            // GitHub REST API returns HTTP 403/429 when unauthenticated IP rate limit (60 req/hr) is hit
+            // (common on shared proxy/VPN egress IPs). Fall back seamlessly to the non-rate-limited web redirect.
+            if let fallback = await checkViaWebRedirect(currentVersion: currentVersion) {
+                return fallback
+            }
+            return .failed("检查更新失败（HTTP \(http.statusCode)）")
         } catch {
+            if let fallback = await checkViaWebRedirect(currentVersion: currentVersion) {
+                return fallback
+            }
             return .failed("无法连接 GitHub：\(error.localizedDescription)")
+        }
+    }
+
+    /// Extracts the release tag name from a redirected GitHub release URL (e.g. `.../releases/tag/v1.7.5`).
+    public static func parseRedirectTag(from url: URL) -> String? {
+        let components = url.pathComponents
+        guard let tagIndex = components.firstIndex(of: "tag"),
+              tagIndex + 1 < components.count else {
+            return nil
+        }
+        let tag = components[tagIndex + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+        return tag.isEmpty ? nil : tag
+    }
+
+    /// Rate-limit-free fallback using GitHub's `/releases/latest` web redirect + raw release notes.
+    private func checkViaWebRedirect(currentVersion: String) async -> UpdateCheckOutcome? {
+        guard let latestWebURL = URL(string: "https://github.com/\(repository)/releases/latest") else {
+            return nil
+        }
+        var request = URLRequest(url: latestWebURL)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 10
+        request.setValue("NeatMac/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200...399).contains(http.statusCode),
+                  let finalURL = http.url,
+                  let tagName = Self.parseRedirectTag(from: finalURL) else {
+                return nil
+            }
+
+            let cleanVersion = tagName.hasPrefix("v") || tagName.hasPrefix("V")
+                ? String(tagName.dropFirst())
+                : tagName
+
+            guard Self.isNewer(remoteVersion: cleanVersion, than: currentVersion) else {
+                return .upToDate(currentVersion: currentVersion, latestVersion: cleanVersion)
+            }
+
+            let dmgURL = URL(string: "https://github.com/\(repository)/releases/download/\(tagName)/NeatMac-\(tagName)-arm64.dmg")
+            let zipURL = URL(string: "https://github.com/\(repository)/releases/download/\(tagName)/NeatMac-\(tagName)-arm64.zip")
+
+            var notes = ""
+            if let notesURL = URL(string: "https://raw.githubusercontent.com/\(repository)/\(tagName)/.github/release-notes/\(tagName).md") {
+                var notesReq = URLRequest(url: notesURL)
+                notesReq.timeoutInterval = 6
+                if let (notesData, notesResp) = try? await URLSession.shared.data(for: notesReq),
+                   let notesHTTP = notesResp as? HTTPURLResponse,
+                   (200...299).contains(notesHTTP.statusCode),
+                   let text = String(data: notesData, encoding: .utf8) {
+                    notes = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+
+            let info = AppUpdateInfo(
+                tagName: tagName,
+                version: cleanVersion,
+                title: "NeatMac \(tagName)",
+                releaseNotes: notes,
+                releasePageURL: finalURL,
+                dmgDownloadURL: dmgURL,
+                zipDownloadURL: zipURL,
+                publishedAt: nil
+            )
+            return .updateAvailable(info)
+        } catch {
+            return nil
         }
     }
 

@@ -504,6 +504,12 @@ struct NeatMacCoreTests {
         } else {
             Issue.record("Expected upToDate outcome")
         }
+
+        // Verify rate-limit-free web redirect tag extraction
+        let redirectURL = URL(string: "https://github.com/bevelic/NeatMac/releases/tag/v1.7.5")!
+        #expect(UpdateChecker.parseRedirectTag(from: redirectURL) == "v1.7.5")
+        let nonTagURL = URL(string: "https://github.com/bevelic/NeatMac/releases")!
+        #expect(UpdateChecker.parseRedirectTag(from: nonTagURL) == nil)
     }
 
     @Test("DuplicateFileScanner groups exact SHA-256 duplicates and ignores different same-size files")
