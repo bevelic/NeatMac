@@ -201,6 +201,9 @@ private struct DevJunkCategoryCard: View {
     let onToggleExpand: () -> Void
     let onExclude: (DevJunkItem) -> Void
 
+    @State private var isHeaderHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
     private var itemIDs: Set<String> { Set(group.items.map(\.id)) }
     private var allSelected: Bool { !itemIDs.isEmpty && itemIDs.isSubset(of: selectedIDs) }
 
@@ -250,8 +253,6 @@ private struct DevJunkCategoryCard: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onToggleExpand)
 
                 Spacer()
 
@@ -261,6 +262,16 @@ private struct DevJunkCategoryCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .background(
+                isHeaderHovered
+                    ? (colorScheme == .dark ? Color.white.opacity(0.035) : Color.black.opacity(0.025))
+                    : Color.clear
+            )
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onToggleExpand)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.14)) { isHeaderHovered = hovering }
+            }
 
             if isExpanded {
                 Divider().opacity(0.45)
@@ -353,6 +364,7 @@ private struct DevJunkItemRow: View {
                 .fill(isHovered ? (colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.035)) : Color.clear)
         )
         .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering }
         }

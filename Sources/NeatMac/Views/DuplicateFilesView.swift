@@ -130,7 +130,7 @@ struct DuplicateFilesView: View {
                 let msg = state.duplicateScanProgress.map { "\($0.stageTitle) 已检视 \($0.scannedCount) 个文件" } ?? "正在扫描重复文件…"
                 VStack(spacing: 12) {
                     ScanningRadarView(
-                        title: "正在比对 SHA-256 重复文件",
+                        title: "正在查找重复文件",
                         subtitle: msg,
                         accent: NeatTheme.accent(for: .duplicates),
                         symbol: "doc.on.doc.fill"
@@ -268,6 +268,9 @@ private struct DuplicateGroupCard: View {
     @Binding var selectedIDs: Set<String>
     let onToggleExpand: () -> Void
 
+    @State private var isHeaderHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm"
@@ -307,8 +310,6 @@ private struct DuplicateGroupCard: View {
                         .font(.caption2.monospaced())
                         .foregroundStyle(.tertiary)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onToggleExpand)
 
                 Spacer()
 
@@ -320,6 +321,16 @@ private struct DuplicateGroupCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
+            .background(
+                isHeaderHovered
+                    ? (colorScheme == .dark ? Color.white.opacity(0.035) : Color.black.opacity(0.025))
+                    : Color.clear
+            )
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onToggleExpand)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.14)) { isHeaderHovered = hovering }
+            }
 
             if isExpanded {
                 Divider().opacity(0.45)
@@ -366,6 +377,16 @@ private struct DuplicateGroupCard: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(NeatTheme.snappySpring) {
+                                if isSelected {
+                                    selectedIDs.remove(entry.id)
+                                } else {
+                                    selectedIDs.insert(entry.id)
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 6)

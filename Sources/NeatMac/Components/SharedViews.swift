@@ -221,6 +221,11 @@ struct ScannedFileRow: View {
                       : Color.clear)
         )
         .contentShape(Rectangle())
+        .onTapGesture {
+            if !item.requiresManualAction || allowToggleManual {
+                onToggle()
+            }
+        }
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 isHovered = hovering

@@ -107,7 +107,7 @@ struct AppUninstallerView: View {
             if state.isLoadingApps && state.installedApps.isEmpty {
                 ScanningRadarView(
                     title: "正在扫描应用",
-                    subtitle: "正在检索 /Applications 与 ~/Applications…",
+                    subtitle: "正在读取已安装应用列表…",
                     accent: NeatTheme.brandIndigo,
                     symbol: "square.stack.3d.up"
                 )
@@ -146,7 +146,7 @@ struct AppUninstallerView: View {
             if state.isScanningApp {
                 ScanningRadarView(
                     title: "正在扫描关联文件",
-                    subtitle: "正在检索 ~/Library、厂商子目录、用户缓存与系统级路径…",
+                    subtitle: "正在查找应用配置、缓存与关联数据…",
                     accent: NeatTheme.brandIndigo,
                     symbol: "doc.text.magnifyingglass"
                 )

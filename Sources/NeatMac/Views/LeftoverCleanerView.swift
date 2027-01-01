@@ -62,7 +62,7 @@ struct LeftoverCleanerView: View {
             if state.isScanningLeftovers {
                 ScanningRadarView(
                     title: L10n.t("正在扫描残留文件", "Scanning App Leftovers"),
-                    subtitle: L10n.t("正在对照已安装应用清单，检索 ~/Library、厂商子目录与用户缓存…", "Comparing installed apps against ~/Library and user caches…"),
+                    subtitle: L10n.t("正在对照已安装应用，查找遗留的缓存与配置文件…", "Checking for leftover caches and preferences from uninstalled apps…"),
                     accent: NeatTheme.brandViolet,
                     symbol: "doc.badge.ellipsis"
                 )
@@ -185,6 +185,7 @@ private struct LeftoverGroupCard: View {
     let onExcludeItem: (LeftoverItem) -> Void
 
     @State private var isHeaderHovered = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var groupIDs: Set<String> {
         Set(group.items.map(\.id))
@@ -248,8 +249,6 @@ private struct LeftoverGroupCard: View {
                         )
                     }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onToggleExpand)
 
                 Spacer()
 
@@ -273,7 +272,13 @@ private struct LeftoverGroupCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .background(
+                isHeaderHovered
+                    ? (colorScheme == .dark ? Color.white.opacity(0.035) : Color.black.opacity(0.025))
+                    : Color.clear
+            )
             .contentShape(Rectangle())
+            .onTapGesture(perform: onToggleExpand)
             .onHover { hovering in
                 withAnimation(.easeOut(duration: 0.14)) {
                     isHeaderHovered = hovering
@@ -382,6 +387,7 @@ private struct LeftoverItemRowView: View {
                       : Color.clear)
         )
         .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 isHovered = hovering

@@ -128,11 +128,16 @@ NeatMac 不依赖 Electron，也不常驻后台高权限守护进程：
 - **开发垃圾清理**：覆盖 Xcode（DerivedData / Archives / 模拟器 / DeviceSupport / Previews）、Homebrew、Node / npm / Yarn / pnpm / Bun、SwiftPM / CocoaPods / Gradle / Maven / Go / Cargo / pip / uv、AI & Docker 缓存，以及带项目配置文件校验的 `node_modules` 与 Rust `target`。
 - **启动项与后台驻留管理**：审计 `~/Library/LaunchAgents`、`/Library/LaunchAgents` 与 `/Library/LaunchDaemons`，标记失效孤儿项并支持一键启停或移除非 Apple 第三方用户代理。
 
-### 7. 全新设置中心：四套主题、液态玻璃与权限体检
-- 重构为 **外观与主题 / 通用设置 / 权限体检 / 清理历史** 四个清晰标签页。
+### 7. 实用工具：纯净粘贴、保持唤醒与液态玻璃菜单栏
+- **纯净粘贴（Pure Paste）**：复制文本时自动清除富文本字体、颜色与背景，支持「纯文本 / 保留干净超链接 / 转为 Markdown 链接」三种模式；内置清除隐藏字符、换行与空格整理、保留代码缩进、还原外链跳转、移除链接追踪参数与自定义查找替换/正则规则，默认保护密码管理器、文件/图片以及表格与设计软件复合对象。
+- **保持唤醒（Keep Awake）**：基于 macOS 原生 IOKit 电源断言防止休眠、调暗屏幕或启动屏保，支持快捷时长与自定义滑块、允许屏幕休眠、合盖保持唤醒、插拔电源与低电量自动切换，以及按应用运行自动保持唤醒。
+- **液态玻璃菜单栏与一键释放内存**：无需独立菜单栏图标，在 NeatMac 菜单栏弹窗内统一控制保持唤醒、纯净粘贴与废纸篓监控，并支持无密码一键释放闲置内存。
+
+### 8. 设置中心：四套主题、排除列表与权限体检
+- 重构为 **外观与主题 / 通用设置 / 排除列表 / 权限体检 / 清理历史 / NeatMac Pro** 六个标签页，将防误删排除规则统一归入设置管理。
 - **4 套精选主题**：**默认暗黑**、**默认亮色**、**极光玻璃**（深海青紫极光）、**晨曦暖玉**（温润象牙暖光），支持自定义界面强调色与液态玻璃效果开关。
 - **4 套独立通知风格**：**液态柔光**、**语义微彩**、**高对比悬浮**、**极简轻盈**，支持自由配置 `2s / 3s / 5s / 8s` 静默消失（默认 3 秒，鼠标悬停自动暂停）。
-- **权限体检与一键修复**：切回应用自动刷新完全磁盘访问与照片权限状态；针对未公证版本更新后 TCC 哈希变更导致完全磁盘访问失效的问题，内置「重置失效记录」按钮一键清理旧条目并直达系统设置。
+- **权限体检与一键修复**：切回应用自动刷新完全磁盘访问与照片权限状态；支持「修复并开启」一键重置旧记录、直达系统设置「完全磁盘访问权限」子页面、访达定位应用与「立即重启」生效。
 
 ---
 
@@ -144,7 +149,7 @@ NeatMac 采用清晰的 **Swift Package 双目标分层架构**，核心业务�
 graph TB
     subgraph UI["NeatMac (SwiftUI + AppKit App Target)"]
         App[NeatMacApp & MenuBarExtra]
-        Views[13 个功能视图 + 统一原生组件库]
+        Views[15 个功能视图 + 统一原生组件库]
         Theme[NeatTheme · 4 套主题 · Liquid Glass]
         State["AppState (@Observable @MainActor)"]
         App --> Views
@@ -156,7 +161,7 @@ graph TB
         Scanners[扫描引擎层<br/>AppDiscovery / Leftover / SystemJunk / Dev / LargeFile / Duplicate / SpaceExplorer / StartupItems]
         Photo[AI 照片引擎<br/>PhotoSourceService / PhotoSimilarityEngine / PhotoImageLoader / PhotoVisionLLMClient]
         Pkg[多生态更新引擎<br/>PackageUpdateManager · 11 生态]
-        Safety[安全与持久化<br/>SafetyPolicy / DeletionEngine / ExclusionStore / CleanupHistoryStore / SystemPermissionsService / UpdateChecker]
+        Safety[安全、工具与持久化<br/>SafetyPolicy / DeletionEngine / ExclusionStore / PurePaste / KeepAwake / SystemPermissionsService / UpdateChecker]
     end
 
     State --> Scanners
@@ -165,7 +170,7 @@ graph TB
     State --> Safety
 
     subgraph macOS["macOS Native Frameworks"]
-        FW[Vision · PhotoKit · AVKit · Spotlight MDQuery · ServiceManagement · AppKit]
+        FW[Vision · PhotoKit · AVKit · IOKit · Spotlight MDQuery · ServiceManagement · AppKit]
     end
 
     Scanners --> FW
@@ -187,7 +192,7 @@ NeatMac/
 ├── Sources/
 │   ├── NeatMac/                         # SwiftUI 表现层、AppState、NeatTheme、SharedViews 与各功能页面
 │   └── NeatMacCore/                     # 纯业务核心层（扫描器、安全边界、多生态更新、AI 照片引擎）
-└── Tests/NeatMacCoreTests/              # 32 项 Swift Testing 单元测试（3 大测试套件）
+└── Tests/NeatMacCoreTests/              # 43 项 Swift Testing 单元测试（5 大测试套件）
 ```
 
 </details>

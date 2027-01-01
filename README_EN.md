@@ -128,11 +128,16 @@ Check and update installed macOS apps and CLI packages with ecosystem filtering,
 - **Developer Cleaner**: Cleans Xcode (`DerivedData`, `Archives`, Simulators, `DeviceSupport`, `Previews`), Homebrew, Node / npm / Yarn / pnpm / Bun, SwiftPM / CocoaPods / Gradle / Maven / Go / Cargo / pip / uv, AI & Docker caches, plus project-verified `node_modules` and Rust `target` directories.
 - **Startup Items Audit**: Inspects user and system `LaunchAgents` / `LaunchDaemons`, flags broken orphans, and lets you enable, disable, or remove non-Apple user agents.
 
-### 7. Refactored Settings: 4 Themes, Liquid Glass & Permission Checkup
-- Organized into 4 clean tabs: **Appearance**, **General**, **Permissions**, and **History**.
+### 7. Utilities: Pure Paste, Keep Awake & Liquid Glass Menu Bar
+- **Pure Paste**: Automatically strips rich text styling when copying, with three hyperlink modes (**Plain Text**, **Keep Clean Links**, **Convert to Markdown**). Includes invisible character removal, line/whitespace cleanup, code indentation protection, redirect unwrapping, URL tracking parameter removal, custom find-replace/regex rules, and built-in protection for password managers, files/images, and spreadsheet/design composite payloads.
+- **Keep Awake**: Native IOKit power-assertion manager to prevent Mac sleep, dimming, or screensaver with quick duration presets, custom slider, allow-display-sleep mode, lid-closed support, power/low-battery automation, and app-triggered keep-awake rules.
+- **Liquid Glass Menu Bar & One-Click Memory Free**: Unified menu bar popover with quick controls for Keep Awake, Pure Paste, App Trash Monitor, and passwordless inactive memory reclamation.
+
+### 8. Settings: 4 Themes, Exclusions & Permission Checkup
+- Organized into **Appearance**, **General**, **Exclusions**, **Permissions**, **History**, and **NeatMac Pro** tabs.
 - **4 Curated Themes**: **Midnight Dark**, **Pure Light**, **Aurora Glass**, and **Dawn Ivory**, plus custom accent color and Liquid Glass toggle.
 - **4 Notification Styles**: **Liquid Glow**, **Tinted Pill**, **Elevated Card**, and **Minimal** with configurable silent auto-dismiss (`2s / 3s / 5s / 8s`, default 3s, pauses on hover).
-- **Permissions Checkup**: Auto-refreshes when returning from System Settings and includes a **Reset Stale Entry** button (`tccutil reset`) to recover Full Disk Access in one click after unnotarized updates.
+- **Permissions Checkup**: Auto-refreshes when returning from System Settings, deep-links straight to the Full Disk Access subpane with **Fix & Open**, reveals the app in Finder, and offers one-click **Relaunch**.
 
 ---
 
@@ -144,7 +149,7 @@ NeatMac is structured as a clean **two-target Swift Package**, decoupling pure c
 graph TB
     subgraph UI["NeatMac (SwiftUI + AppKit App Target)"]
         App[NeatMacApp & MenuBarExtra]
-        Views[13 Feature Views + Unified Native Controls]
+        Views[15 Feature Views + Unified Native Controls]
         Theme[NeatTheme · 4 Themes · Liquid Glass]
         State["AppState (@Observable @MainActor)"]
         App --> Views
@@ -156,7 +161,7 @@ graph TB
         Scanners[Scanning Engines<br/>AppDiscovery / Leftover / SystemJunk / Dev / LargeFile / Duplicate / SpaceExplorer / StartupItems]
         Photo[AI Photo Engine<br/>PhotoSourceService / PhotoSimilarityEngine / PhotoImageLoader / PhotoVisionLLMClient]
         Pkg[Package Updates<br/>PackageUpdateManager · 11 Ecosystems]
-        Safety[Safety & Persistence<br/>SafetyPolicy / DeletionEngine / ExclusionStore / CleanupHistoryStore / SystemPermissionsService / UpdateChecker]
+        Safety[Safety, Utilities & Persistence<br/>SafetyPolicy / DeletionEngine / ExclusionStore / PurePaste / KeepAwake / SystemPermissionsService / UpdateChecker]
     end
 
     State --> Scanners
@@ -165,7 +170,7 @@ graph TB
     State --> Safety
 
     subgraph macOS["macOS Native Frameworks"]
-        FW[Vision · PhotoKit · AVKit · Spotlight MDQuery · ServiceManagement · AppKit]
+        FW[Vision · PhotoKit · AVKit · IOKit · Spotlight MDQuery · ServiceManagement · AppKit]
     end
 
     Scanners --> FW
@@ -187,7 +192,7 @@ NeatMac/
 ├── Sources/
 │   ├── NeatMac/                         # SwiftUI views, AppState, NeatTheme & shared controls
 │   └── NeatMacCore/                     # Core scanners, safety policy, package updater & AI photo engine
-└── Tests/NeatMacCoreTests/              # 32 Swift Testing unit tests across 3 suites
+└── Tests/NeatMacCoreTests/              # 43 Swift Testing unit tests across 5 suites
 ```
 
 </details>

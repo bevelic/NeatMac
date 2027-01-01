@@ -458,6 +458,8 @@ private struct LargeFileRowCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .neatCard(cornerRadius: 12, isHighlighted: isSelected || isHovered, accent: accent)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 isHovered = hovering
