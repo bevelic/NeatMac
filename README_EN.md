@@ -131,7 +131,7 @@ Check and update installed macOS apps and CLI packages with ecosystem filtering,
 ### 7. Utilities: Pure Paste, Keep Awake & Liquid Glass Menu Bar
 - **Pure Paste**: Automatically strips rich text styling when copying, with three hyperlink modes (**Plain Text**, **Keep Clean Links**, **Convert to Markdown**). Includes invisible character removal, line/whitespace cleanup, code indentation protection, redirect unwrapping, URL tracking parameter removal, custom find-replace/regex rules, and built-in protection for password managers, files/images, and spreadsheet/design composite payloads.
 - **Keep Awake**: Native IOKit power-assertion manager to prevent Mac sleep, dimming, or screensaver with quick duration presets, custom slider, allow-display-sleep mode, lid-closed support, power/low-battery automation, and app-triggered keep-awake rules.
-- **Liquid Glass Menu Bar & One-Click Memory Free**: Unified menu bar popover with quick controls for Keep Awake, Pure Paste, App Trash Monitor, and passwordless inactive memory reclamation.
+- **Liquid Glass Menu Bar & One-Click Memory Free**: Minimalist Liquid Glass popover with color-coded Refresh/Quit icons, a broom icon for passwordless inactive memory reclamation, icon-only single-row controls with instant hover hints, and subtle spring hover/press animations.
 
 ### 8. Settings: 4 Themes, Exclusions & Permission Checkup
 - Organized into **Appearance**, **General**, **Exclusions**, **Permissions**, **History**, and **NeatMac Pro** tabs.

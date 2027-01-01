@@ -101,6 +101,10 @@ private struct MenuBarWidgetView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isRefreshing = false
+    @State private var isRefreshHovered = false
+    @State private var isQuitHovered = false
+    @State private var isBroomHovered = false
+    @State private var hoveredPurePasteHint: String? = nil
 
     // Modern muted palette: crisp legibility without harsh neon glare
     private let skyAccent = Color(red: 0.34, green: 0.58, blue: 0.96)
@@ -108,22 +112,12 @@ private struct MenuBarWidgetView: View {
     private let amberAccent = Color(red: 0.90, green: 0.62, blue: 0.28)
     private let violetAccent = Color(red: 0.58, green: 0.54, blue: 0.92)
     private let emeraldAccent = Color(red: 0.26, green: 0.78, blue: 0.56)
+    private let roseAccent = Color(red: 0.90, green: 0.45, blue: 0.45)
 
     private var activeGuardCount: Int {
         (state.isTrashMonitorEnabled ? 1 : 0)
             + (state.purePasteConfig.isEnabled ? 1 : 0)
             + (state.keepAwakeState.isActive ? 1 : 0)
-    }
-
-    private var headerSubtitle: String {
-        var active: [String] = []
-        if state.keepAwakeState.isActive { active.append(L10n.t("保持唤醒", "Keep Awake")) }
-        if state.purePasteConfig.isEnabled { active.append(L10n.t("纯净粘贴", "Pure Paste")) }
-        if state.isTrashMonitorEnabled { active.append(L10n.t("废纸篓监控", "Trash Monitor")) }
-        if active.isEmpty {
-            return L10n.t("后台功能均已关闭", "All background tools off")
-        }
-        return active.joined(separator: " · ")
     }
 
     private var popoverTintOverlay: some View {
@@ -174,51 +168,86 @@ private struct MenuBarWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            // MARK: Header
-            HStack(spacing: 10) {
+            // MARK: Compact Header
+            HStack(spacing: 9) {
                 Image(nsImage: AppIconManager.previewImage(for: state.appIconPreset))
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: 30, height: 30)
-                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 4, y: 1.5)
+                    .frame(width: 24, height: 24)
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.25 : 0.08), radius: 3, y: 1)
 
-                VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(spacing: 6) {
-                        Text("NeatMac")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        if activeGuardCount > 0 {
-                            Circle()
-                                .fill(emeraldAccent)
-                                .frame(width: 5.5, height: 5.5)
-                        }
-                    }
-                    Text(headerSubtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(secondaryInk)
-                        .lineLimit(1)
+                Text("NeatMac")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+
+                if activeGuardCount > 0 {
+                    Circle()
+                        .fill(emeraldAccent)
+                        .frame(width: 5.5, height: 5.5)
                 }
 
                 Spacer(minLength: 6)
 
-                Button {
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        isRefreshing = true
+                HStack(spacing: 6) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            isRefreshing = true
+                        }
+                        state.refreshSystemMetrics()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            isRefreshing = false
+                        }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(isRefreshHovered ? skyAccent : skyAccent.opacity(0.85))
+                            .rotationEffect(.degrees(isRefreshing ? 360 : (isRefreshHovered ? 24 : 0)))
+                            .frame(width: 26, height: 26)
+                            .neatLiquidGlass(
+                                in: Circle(),
+                                tint: skyAccent.opacity(isRefreshHovered ? 0.18 : 0.08),
+                                interactive: true
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        skyAccent.opacity(isRefreshHovered ? 0.38 : 0.16),
+                                        lineWidth: 0.7
+                                    )
+                            )
                     }
-                    state.refreshSystemMetrics()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        isRefreshing = false
+                    .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.08))
+                    .onHover { hovered in
+                        withAnimation(NeatTheme.snappySpring) { isRefreshHovered = hovered }
                     }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
-                        .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                        .frame(width: 26, height: 26)
-                        .neatLiquidGlass(in: Circle(), tint: glassCardTint, interactive: true)
+                    .help(L10n.t("刷新", "Refresh"))
+
+                    Button {
+                        NSApp.terminate(nil)
+                    } label: {
+                        Image(systemName: "power")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(isQuitHovered ? roseAccent : roseAccent.opacity(0.78))
+                            .frame(width: 26, height: 26)
+                            .neatLiquidGlass(
+                                in: Circle(),
+                                tint: roseAccent.opacity(isQuitHovered ? 0.20 : 0.08),
+                                interactive: true
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        roseAccent.opacity(isQuitHovered ? 0.42 : 0.16),
+                                        lineWidth: 0.7
+                                    )
+                            )
+                    }
+                    .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.08))
+                    .onHover { hovered in
+                        withAnimation(NeatTheme.snappySpring) { isQuitHovered = hovered }
+                    }
+                    .help(L10n.t("退出 NeatMac", "Quit NeatMac"))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary.opacity(0.82))
-                .help(L10n.t("刷新系统状态", "Refresh metrics"))
             }
             .padding(.horizontal, 2)
 
@@ -349,12 +378,12 @@ private struct MenuBarWidgetView: View {
                                         )
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.07))
                     }
 
                     Spacer(minLength: 0)
 
-                    menuChevronLink(title: L10n.t("设置", "Options"), action: onOpenKeepAwake)
+                    menuGearButton(helpText: L10n.t("保持唤醒设置", "Keep Awake Settings"), action: onOpenKeepAwake)
                 }
                 .padding(.horizontal, 11)
                 .padding(.bottom, 9)
@@ -365,43 +394,84 @@ private struct MenuBarWidgetView: View {
                     .frame(height: 0.75)
                     .padding(.horizontal, 11)
 
-                guardToggleRow(
-                    icon: "doc.plaintext.fill",
-                    iconTint: mintAccent,
-                    title: L10n.t("纯净粘贴", "Pure Paste"),
-                    subtitle: purePasteSubtitle,
-                    isOn: $state.purePasteConfig.isEnabled
-                )
-
-                HStack(spacing: 6) {
-                    menuQuickPill(
-                        title: L10n.t("去格式", "Clean"),
-                        icon: "wand.and.rays",
-                        tint: mintAccent
-                    ) {
-                        state.purifyClipboardNow()
+                // Pure Paste compact single-row with icon-only actions + instant hover hint
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(state.purePasteConfig.isEnabled
+                                  ? mintAccent.opacity(colorScheme == .dark ? 0.18 : 0.14)
+                                  : (colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.045)))
+                            .frame(width: 26, height: 26)
+                        Image(systemName: "doc.plaintext.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(state.purePasteConfig.isEnabled ? mintAccent : .secondary)
                     }
 
-                    if state.purePasteConfig.isEnabled {
-                        menuQuickPill(
-                            title: state.purePasteSkipNextArmed
-                                ? L10n.t("将跳过下次", "Skipping")
-                                : L10n.t("跳过下次", "Skip Next"),
-                            icon: "forward.frame",
-                            tint: amberAccent,
-                            isHighlighted: state.purePasteSkipNextArmed
-                        ) {
-                            state.armSkipNextPurePasteCopy()
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(L10n.t("纯净粘贴", "Pure Paste"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        if let sub = hoveredPurePasteHint ?? purePasteSubtitle, !sub.isEmpty {
+                            Text(sub)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(hoveredPurePasteHint != nil ? mintAccent : secondaryInk)
+                                .lineLimit(1)
+                                .transition(.opacity)
                         }
                     }
 
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 4)
 
-                    menuChevronLink(title: L10n.t("规则", "Rules"), action: onOpenPurePaste)
+                    HStack(spacing: 5) {
+                        menuIconAction(
+                            systemImage: "wand.and.rays",
+                            tint: mintAccent,
+                            hint: L10n.t("立即清除剪贴板格式", "Clean clipboard now"),
+                            isHighlighted: false,
+                            onHoverChange: { hovered in
+                                withAnimation(.easeOut(duration: 0.12)) {
+                                    hoveredPurePasteHint = hovered ? L10n.t("立即清除剪贴板格式", "Clean clipboard now") : nil
+                                }
+                            },
+                            action: { state.purifyClipboardNow() }
+                        )
+
+                        if state.purePasteConfig.isEnabled {
+                            menuIconAction(
+                                systemImage: "forward.frame",
+                                tint: amberAccent,
+                                hint: state.purePasteSkipNextArmed
+                                    ? L10n.t("下一次复制将保留原格式", "Next copy keeps formatting")
+                                    : L10n.t("跳过下一次复制", "Skip next copy"),
+                                isHighlighted: state.purePasteSkipNextArmed,
+                                onHoverChange: { hovered in
+                                    withAnimation(.easeOut(duration: 0.12)) {
+                                        hoveredPurePasteHint = hovered
+                                            ? (state.purePasteSkipNextArmed
+                                               ? L10n.t("已就绪：下次保留原格式", "Armed: keeping next copy")
+                                               : L10n.t("下一次复制保留原格式", "Keep formatting next copy"))
+                                            : nil
+                                    }
+                                },
+                                action: { state.armSkipNextPurePasteCopy() }
+                            )
+                        }
+
+                        menuGearButton(helpText: L10n.t("纯净粘贴规则", "Pure Paste Rules"), action: onOpenPurePaste)
+                            .onHover { hovered in
+                                withAnimation(.easeOut(duration: 0.12)) {
+                                    hoveredPurePasteHint = hovered ? L10n.t("打开纯净粘贴规则", "Open Pure Paste rules") : nil
+                                }
+                            }
+                    }
+
+                    Toggle("", isOn: $state.purePasteConfig.isEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
                 }
                 .padding(.horizontal, 11)
-                .padding(.bottom, 9)
-                .padding(.top, 1)
+                .padding(.vertical, 8.5)
 
                 Rectangle()
                     .fill(subtleSeparator)
@@ -411,10 +481,8 @@ private struct MenuBarWidgetView: View {
                 guardToggleRow(
                     icon: "trash.slash.fill",
                     iconTint: violetAccent,
-                    title: L10n.t("应用废纸篓监控", "App Trash Monitor"),
-                    subtitle: state.isTrashMonitorEnabled
-                        ? L10n.t("卸载应用时提醒清理残留", "Alerts on trashed app leftovers")
-                        : L10n.t("已关闭", "Off"),
+                    title: L10n.t("废纸篓监控", "Trash Monitor"),
+                    subtitle: nil,
                     isOn: $state.isTrashMonitorEnabled
                 )
             }
@@ -427,106 +495,85 @@ private struct MenuBarWidgetView: View {
                     .strokeBorder(glassBorder, lineWidth: 0.75)
             )
 
-            // MARK: Action Buttons
+            // MARK: Minimal Action Buttons
             HStack(spacing: 8) {
                 Button(action: onSmartScan) {
-                    Label(L10n.t("一键体检", "Smart Scan"), systemImage: "wand.and.stars")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 33)
-                        .background(
-                            LinearGradient(
-                                colors: [skyAccent, Color(red: 0.22, green: 0.66, blue: 0.88)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.30), lineWidth: 0.75)
-                        )
+                    HStack(spacing: 5) {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(skyAccent)
+                        Text(L10n.t("体检", "Scan"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 29)
+                    .neatLiquidGlass(
+                        in: Capsule(),
+                        tint: skyAccent.opacity(colorScheme == .dark ? 0.16 : 0.12),
+                        interactive: true
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(skyAccent.opacity(colorScheme == .dark ? 0.35 : 0.28), lineWidth: 0.7)
+                    )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.03))
 
                 Button(action: onOpenMain) {
-                    Label(L10n.t("打开主界面", "Open App"), systemImage: "macwindow")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 33)
-                        .neatLiquidGlass(
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                            tint: glassCardTint,
-                            interactive: true
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(glassBorder, lineWidth: 0.75)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-
-            // MARK: Footer
-            HStack {
-                if state.totalCumulativeFreedBytes > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(mintAccent)
-                        Text(L10n.t("累计释放 \(ByteFormat.string(from: state.totalCumulativeFreedBytes))", "Reclaimed \(ByteFormat.string(from: state.totalCumulativeFreedBytes))"))
-                            .font(.system(size: 10.5, design: .rounded).monospacedDigit())
+                    HStack(spacing: 5) {
+                        Image(systemName: "macwindow")
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(secondaryInk)
+                        Text(L10n.t("主界面", "Open"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.primary.opacity(0.9))
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 29)
+                    .neatLiquidGlass(
+                        in: Capsule(),
+                        tint: glassCardTint,
+                        interactive: true
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(glassBorder, lineWidth: 0.7)
+                    )
                 }
-                Spacer()
-                Button(L10n.t("退出 NeatMac", "Quit NeatMac")) {
-                    NSApp.terminate(nil)
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(secondaryInk)
+                .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.03))
             }
-            .padding(.horizontal, 3)
-            .padding(.top, 1)
         }
-        .padding(14)
-        .frame(width: 316)
+        .padding(13)
+        .frame(width: 308)
         .background { popoverTintOverlay }
         .onAppear {
             state.refreshSystemMetrics()
         }
     }
 
-    private var keepAwakeSubtitle: String {
-        if !state.keepAwakeState.isActive {
-            return L10n.t("已关闭", "Off")
-        }
+    private var keepAwakeSubtitle: String? {
+        guard state.keepAwakeState.isActive else { return nil }
         if let appName = state.keepAwakeState.activeTriggerAppName, state.keepAwakeState.expiresAt == nil {
-            return L10n.t("因 \(appName) 运行保持唤醒", "Active for \(appName)")
+            return appName
         }
         if let expires = state.keepAwakeState.expiresAt {
-            let suffix = state.keepAwakeConfig.allowDisplaySleep ? L10n.t(" · 允许黑屏", " · Display sleep OK") : ""
-            return L10n.t("保持至 \(AppState.formatClockTime(expires))\(suffix)", "Until \(AppState.formatClockTime(expires))\(suffix)")
+            return L10n.t("至 \(AppState.formatClockTime(expires))", "Until \(AppState.formatClockTime(expires))")
         }
         return state.keepAwakeConfig.allowDisplaySleep
-            ? L10n.t("一直开启 · 允许屏幕休眠", "Indefinitely · Display sleep OK")
-            : L10n.t("一直开启 · 屏幕常亮", "Indefinitely · Screen awake")
+            ? L10n.t("允许黑屏", "Display sleep OK")
+            : L10n.t("一直开启", "Indefinitely")
     }
 
-    private var purePasteSubtitle: String {
-        if !state.purePasteConfig.isEnabled {
-            return L10n.t("已关闭", "Off")
-        }
+    private var purePasteSubtitle: String? {
+        guard state.purePasteConfig.isEnabled else { return nil }
         if let until = state.purePastePausedUntil, until > Date() {
             return L10n.t("已暂停", "Paused")
         }
         if state.purePasteCleanedCount > 0 {
-            return L10n.t("运行中 · 已处理 \(state.purePasteCleanedCount) 次", "Active · \(state.purePasteCleanedCount) cleaned")
+            return L10n.t("已处理 \(state.purePasteCleanedCount) 次", "\(state.purePasteCleanedCount) cleaned")
         }
-        return L10n.t("复制时自动清除格式", "Strips formatting on copy")
+        return nil
     }
 
     private func memoryMetricColumn(fraction: Double) -> some View {
@@ -546,33 +593,34 @@ private struct MenuBarWidgetView: View {
                 Button {
                     state.reclaimMemoryNow()
                 } label: {
-                    HStack(spacing: 3) {
+                    Group {
                         if state.isReclaimingMemory {
                             ProgressView()
                                 .controlSize(.mini)
-                                .scaleEffect(0.75)
+                                .scaleEffect(0.68)
                         } else {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 8.5, weight: .bold))
+                            BroomGlyph()
+                                .stroke(violetAccent, style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round))
+                                .frame(width: 11.5, height: 11.5)
+                                .rotationEffect(.degrees(isBroomHovered ? -14 : 0))
                         }
-                        Text(state.isReclaimingMemory ? L10n.t("清理中", "Cleaning") : L10n.t("释放", "Free"))
-                            .font(.system(size: 10, weight: .semibold))
                     }
-                    .foregroundStyle(violetAccent)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
+                    .frame(width: 21, height: 21)
                     .background(
-                        Capsule()
-                            .fill(violetAccent.opacity(colorScheme == .dark ? 0.18 : 0.13))
+                        Circle()
+                            .fill(violetAccent.opacity(isBroomHovered ? 0.26 : (colorScheme == .dark ? 0.18 : 0.13)))
                     )
                     .overlay(
-                        Capsule()
-                            .strokeBorder(violetAccent.opacity(0.32), lineWidth: 0.6)
+                        Circle()
+                            .strokeBorder(violetAccent.opacity(isBroomHovered ? 0.50 : 0.32), lineWidth: 0.6)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.10))
+                .onHover { hovered in
+                    withAnimation(NeatTheme.snappySpring) { isBroomHovered = hovered }
+                }
                 .disabled(state.isReclaimingMemory)
-                .help(L10n.t("一键释放闲置内存", "Free inactive memory"))
+                .help(L10n.t("释放闲置内存", "Free inactive memory"))
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -619,7 +667,7 @@ private struct MenuBarWidgetView: View {
         icon: String,
         iconTint: Color,
         title: String,
-        subtitle: String,
+        subtitle: String?,
         isOn: Binding<Bool>
     ) -> some View {
         HStack(spacing: 10) {
@@ -638,10 +686,12 @@ private struct MenuBarWidgetView: View {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
-                Text(subtitle)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(secondaryInk)
-                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(secondaryInk)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 6)
@@ -652,56 +702,113 @@ private struct MenuBarWidgetView: View {
                 .controlSize(.small)
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 9)
+        .padding(.vertical, 8.5)
     }
 
-    private func menuQuickPill(
-        title: String,
-        icon: String,
+    private func menuIconAction(
+        systemImage: String,
         tint: Color,
-        isHighlighted: Bool = false,
+        hint: String,
+        isHighlighted: Bool,
+        onHoverChange: @escaping (Bool) -> Void,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 9.5, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 10.5, weight: .medium))
-            }
-            .foregroundStyle(isHighlighted ? .white : .primary.opacity(0.92))
-            .padding(.horizontal, 8.5)
-            .padding(.vertical, 4.5)
-            .background(
-                Capsule()
-                    .fill(isHighlighted
-                          ? tint
-                          : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06)))
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(
-                        isHighlighted ? Color.white.opacity(0.28) : Color.white.opacity(colorScheme == .dark ? 0.14 : 0.45),
-                        lineWidth: 0.65
-                    )
-            )
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isHighlighted ? .white : tint)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(isHighlighted
+                              ? tint
+                              : tint.opacity(colorScheme == .dark ? 0.16 : 0.12))
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            isHighlighted ? Color.white.opacity(0.28) : tint.opacity(0.26),
+                            lineWidth: 0.6
+                        )
+                )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.09))
+        .help(hint)
+        .onHover(perform: onHoverChange)
     }
 
-    private func menuChevronLink(title: String, action: @escaping () -> Void) -> some View {
+    private func menuGearButton(helpText: String, action: @escaping () -> Void) -> some View {
+        MenuGearIconButton(
+            secondaryInk: secondaryInk,
+            helpText: helpText,
+            action: action
+        )
+    }
+}
+
+private struct MenuGearIconButton: View {
+    let secondaryInk: Color
+    let helpText: String
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
         Button(action: action) {
-            HStack(spacing: 3) {
-                Text(title)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .semibold))
-            }
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(secondaryInk)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .contentShape(Capsule())
+            Image(systemName: "gearshape")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isHovered ? .primary : secondaryInk)
+                .rotationEffect(.degrees(isHovered ? 32 : 0))
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(colorScheme == .dark
+                              ? Color.white.opacity(isHovered ? 0.13 : 0.07)
+                              : Color.black.opacity(isHovered ? 0.09 : 0.05))
+                )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MenuTactileButtonStyle(hoverScale: 1.09))
+        .onHover { hovered in
+            withAnimation(NeatTheme.snappySpring) { isHovered = hovered }
+        }
+        .help(helpText)
+    }
+}
+
+/// Subtle elastic hover-scale and tactile press feedback for menu bar controls.
+private struct MenuTactileButtonStyle: ButtonStyle {
+    var hoverScale: CGFloat = 1.07
+    var pressScale: CGFloat = 0.94
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? pressScale : (isHovered ? hoverScale : 1.0))
+            .animation(.spring(response: 0.24, dampingFraction: 0.68), value: isHovered)
+            .animation(.spring(response: 0.18, dampingFraction: 0.72), value: configuration.isPressed)
+            .onHover { hovered in
+                isHovered = hovered
+            }
+    }
+}
+
+/// Minimalist broom vector glyph compatible with macOS 14+.
+private struct BroomGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+        // Handle (diagonal from top-right to middle)
+        path.move(to: CGPoint(x: w * 0.88, y: h * 0.12))
+        path.addLine(to: CGPoint(x: w * 0.48, y: h * 0.52))
+        // Collar
+        path.move(to: CGPoint(x: w * 0.36, y: h * 0.44))
+        path.addLine(to: CGPoint(x: w * 0.56, y: h * 0.64))
+        // Bristles fan
+        path.move(to: CGPoint(x: w * 0.39, y: h * 0.47))
+        path.addLine(to: CGPoint(x: w * 0.10, y: h * 0.68))
+        path.addLine(to: CGPoint(x: w * 0.32, y: h * 0.90))
+        path.addLine(to: CGPoint(x: w * 0.53, y: h * 0.61))
+        return path
     }
 }
