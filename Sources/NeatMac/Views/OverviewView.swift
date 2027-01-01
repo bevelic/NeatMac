@@ -116,7 +116,7 @@ struct OverviewView: View {
                         quickActionCard(
                             section: .startupItems,
                             title: L10n.t("启动项管理", "Startup Items"),
-                            subtitle: L10n.t("管理开机自启代理与后台守护进程，清理失效启动项", "Manage login agents, daemons & orphaned plists"),
+                            subtitle: L10n.t("管理开机自启与后台常驻项，清理失效配置", "Manage login items, background tasks & orphaned plists"),
                             metric: state.hasScannedStartupItems ? "\(state.startupItems.count)" : nil
                         )
                     }
@@ -169,7 +169,7 @@ struct OverviewView: View {
                         NeatBadgePill(text: L10n.t("开发缓存 \(ByteFormat.string(from: state.selectedDevJunkSize))", "Dev \(ByteFormat.string(from: state.selectedDevJunkSize))"), color: NeatTheme.brandIndigo)
                     }
                 } else {
-                    Text(L10n.t("并发扫描系统垃圾、已卸载应用残留与开发工具缓存，安全汇总后一键释放空间。", "Concurrently scan system junk, app leftovers, and developer caches for one-click safe cleanup."))
+                    Text(L10n.t("扫描系统垃圾、已卸载应用残留与开发缓存，汇总后按需释放空间。", "Scan system junk, app leftovers, and developer caches for one-click safe cleanup."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

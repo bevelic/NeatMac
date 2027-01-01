@@ -66,6 +66,20 @@ public struct SystemMetricsSnapshot: Sendable {
     }
 }
 
+public struct MemoryReclaimResult: Sendable, Equatable {
+    public let beforeUsedBytes: Int64
+    public let afterUsedBytes: Int64
+    public let freedBytes: Int64
+    public let totalBytes: Int64
+
+    public init(beforeUsedBytes: Int64, afterUsedBytes: Int64, totalBytes: Int64) {
+        self.beforeUsedBytes = beforeUsedBytes
+        self.afterUsedBytes = afterUsedBytes
+        self.freedBytes = max(0, beforeUsedBytes - afterUsedBytes)
+        self.totalBytes = totalBytes
+    }
+}
+
 /// Reads real-time macOS disk, memory, and CPU metrics using native Darwin / Foundation APIs.
 public final class SystemMetricsService: @unchecked Sendable {
     private let lock = NSLock()
@@ -127,6 +141,55 @@ public final class SystemMetricsService: @unchecked Sendable {
             activeBytes: active,
             wiredBytes: wired,
             compressedBytes: compressed
+        )
+    }
+
+    /// Gently nudges macOS VM to reclaim inactive and purgeable memory pages without requiring admin privileges.
+    /// Caps temporary allocation strictly to avoid swap thrashing or UI stalls.
+    public func reclaimMemory() -> MemoryReclaimResult {
+        let before = readMemoryUsage()
+        let total = before.totalBytes
+        let freeableEstimate = max(0, total - before.wiredBytes - before.activeBytes)
+
+        // Cap at the smallest of: 60% of freeable/inactive space, 22% of physical RAM, or 1.5 GB
+        let hardCap: Int64 = 1_536 * 1024 * 1024
+        let targetBytes = min(
+            hardCap,
+            min(Int64(Double(total) * 0.22), Int64(Double(freeableEstimate) * 0.60))
+        )
+
+        malloc_zone_pressure_relief(nil, 0)
+
+        let chunkSize = 32 * 1024 * 1024 // 32 MB chunks
+        let pageStride = 4096
+        let chunkCount = Int(targetBytes / Int64(chunkSize))
+
+        if chunkCount > 0 {
+            var blocks: [UnsafeMutableRawPointer] = []
+            blocks.reserveCapacity(chunkCount)
+            for _ in 0..<chunkCount {
+                guard let ptr = malloc(chunkSize) else { break }
+                let bytePtr = ptr.assumingMemoryBound(to: UInt8.self)
+                var offset = 0
+                while offset < chunkSize {
+                    bytePtr[offset] = 1
+                    offset += pageStride
+                }
+                blocks.append(ptr)
+            }
+            for ptr in blocks {
+                free(ptr)
+            }
+        }
+
+        malloc_zone_pressure_relief(nil, 0)
+        usleep(180_000)
+
+        let after = readMemoryUsage()
+        return MemoryReclaimResult(
+            beforeUsedBytes: before.usedBytes,
+            afterUsedBytes: after.usedBytes,
+            totalBytes: total
         )
     }
 

@@ -9,33 +9,26 @@ struct ExclusionListView: View {
     @State private var newNote = ""
     @Environment(\.colorScheme) private var colorScheme
 
+    private let exclusionsGradient = LinearGradient(
+        colors: [NeatTheme.brandAmber, Color(red: 0.94, green: 0.45, blue: 0.16)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
     var body: some View {
-        VStack(spacing: 0) {
-            // Top Header
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(NeatTheme.gradient(for: .exclusions))
-                        .frame(width: 42, height: 42)
-                        .shadow(color: NeatTheme.brandAmber.opacity(0.32), radius: 8, y: 3)
-                    Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(L10n.t("防误删保护与排除列表", "Protection & Exclusions"))
+                        .font(.headline)
+                    if !state.exclusionEntries.isEmpty {
+                        NeatBadgePill(text: "\(state.exclusionEntries.count)", color: NeatTheme.brandAmber)
+                    }
                 }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("防误删保护与排除列表")
-                        .font(.title2.bold())
-                    Text("内置保护 Apple 系统组件、系统级目录、运行中应用与核心用户数据，并支持添加自定义排除规则。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
+                Text(L10n.t("内置保护 Apple 系统组件、系统级目录、运行中应用与核心用户数据，并支持添加自定义排除规则。", "Protects Apple system components, system directories, running apps, and core user data. Add custom exclusion rules below."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
 
             // Add Exclusion Card
             HStack(spacing: 10) {
@@ -102,13 +95,11 @@ struct ExclusionListView: View {
                         newNote = ""
                     }
                 }
-                .buttonStyle(NeatPrimaryButtonStyle(gradient: NeatTheme.gradient(for: .exclusions)))
+                .buttonStyle(NeatPrimaryButtonStyle(gradient: exclusionsGradient))
                 .disabled(newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(14)
             .neatCard(cornerRadius: 14)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 14)
 
             if state.exclusionEntries.isEmpty {
                 NeatEmptyStateView(
@@ -117,19 +108,17 @@ struct ExclusionListView: View {
                     subtitle: "在上方添加路径或 Bundle ID，或在扫描结果中屏蔽单项。",
                     accent: NeatTheme.brandAmber
                 )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(state.exclusionEntries) { entry in
-                            ExclusionEntryCard(entry: entry) {
-                                withAnimation(NeatTheme.snappySpring) {
-                                    state.removeExclusion(id: entry.id)
-                                }
+                LazyVStack(spacing: 8) {
+                    ForEach(state.exclusionEntries) { entry in
+                        ExclusionEntryCard(entry: entry) {
+                            withAnimation(NeatTheme.snappySpring) {
+                                state.removeExclusion(id: entry.id)
                             }
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
                 }
             }
         }

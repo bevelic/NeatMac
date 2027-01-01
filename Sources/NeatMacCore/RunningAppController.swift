@@ -69,8 +69,6 @@ public struct RunningAppController: Sendable {
 
     @MainActor
     public static func openFullDiskAccessSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-            NSWorkspace.shared.open(url)
-        }
+        SystemPermissionsService.openFullDiskAccessSettings()
     }
 }

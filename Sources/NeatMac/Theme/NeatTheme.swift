@@ -286,7 +286,8 @@ enum NeatTheme {
         case .spaceExplorer: return brandTeal
         case .duplicates: return Color(red: 0.66, green: 0.34, blue: 0.94)
         case .startupItems: return Color(red: 0.96, green: 0.46, blue: 0.16)
-        case .exclusions: return brandAmber
+        case .purePaste: return Color(red: 0.06, green: 0.68, blue: 0.66)
+        case .keepAwake: return Color(red: 0.92, green: 0.56, blue: 0.14)
         case .settings: return Color(red: 0.42, green: 0.48, blue: 0.62)
         }
     }
@@ -315,8 +316,10 @@ enum NeatTheme {
             return LinearGradient(colors: [Color(red: 0.66, green: 0.34, blue: 0.94), brandRose], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .startupItems:
             return LinearGradient(colors: [Color(red: 0.96, green: 0.46, blue: 0.16), brandAmber], startPoint: .topLeading, endPoint: .bottomTrailing)
-        case .exclusions:
-            return LinearGradient(colors: [brandAmber, Color(red: 0.94, green: 0.45, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .purePaste:
+            return LinearGradient(colors: [Color(red: 0.06, green: 0.68, blue: 0.66), brandBlue], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .keepAwake:
+            return LinearGradient(colors: [Color(red: 0.95, green: 0.60, blue: 0.16), Color(red: 0.88, green: 0.36, blue: 0.22)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .settings:
             return LinearGradient(colors: [Color(red: 0.42, green: 0.48, blue: 0.62), brandIndigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         }

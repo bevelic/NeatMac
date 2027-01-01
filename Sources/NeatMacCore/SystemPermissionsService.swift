@@ -59,8 +59,9 @@ public final class SystemPermissionsService: @unchecked Sendable {
         return sawProtectedTarget ? .denied : .unknown
     }
 
-    /// Resets stale TCC Full Disk Access entries for this app's bundle identifier
-    /// (useful after an ad-hoc signed update changes the binary CDHash) and opens System Settings.
+    /// Resets stale TCC Full Disk Access entries for this app's bundle identifier,
+    /// opens System Settings -> Full Disk Access, and reveals the app bundle in Finder
+    /// so the user can toggle or drag it in with minimal steps.
     @MainActor
     @discardableResult
     public static func resetFullDiskAccessAndOpenSettings() -> Bool {
@@ -78,8 +79,43 @@ public final class SystemPermissionsService: @unchecked Sendable {
         } catch {
             ok = false
         }
+        revealCurrentAppInFinder()
         openFullDiskAccessSettings()
         return ok
+    }
+
+    /// Reveals the running NeatMac.app bundle in Finder (falls back to /Applications/NeatMac.app).
+    @MainActor
+    public static func revealCurrentAppInFinder() {
+        let bundleURL = Bundle.main.bundleURL
+        if bundleURL.pathExtension == "app" {
+            NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
+            return
+        }
+        let installedURL = URL(fileURLWithPath: "/Applications/NeatMac.app")
+        if FileManager.default.fileExists(atPath: installedURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([installedURL])
+        }
+    }
+
+    /// Relaunches NeatMac cleanly so newly granted macOS TCC permissions take effect immediately.
+    @MainActor
+    public static func relaunchApplication() {
+        let bundleURL: URL = {
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                return Bundle.main.bundleURL
+            }
+            return URL(fileURLWithPath: "/Applications/NeatMac.app")
+        }()
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-n", bundleURL.path]
+        try? process.run()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            NSApp.terminate(nil)
+        }
     }
 
     public func launchAtLoginStatus() -> LaunchAtLoginStatus {
@@ -105,15 +141,31 @@ public final class SystemPermissionsService: @unchecked Sendable {
 
     @MainActor
     public static func openFullDiskAccessSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-            NSWorkspace.shared.open(url)
-        }
+        openPrivacySubpane(anchor: "Privacy_AllFiles")
     }
 
     @MainActor
     public static func openPhotosPrivacySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos") {
-            NSWorkspace.shared.open(url)
+        openPrivacySubpane(anchor: "Privacy_Photos")
+    }
+
+    /// Uses the modern PrivacySecurity extension URL scheme and re-dispatches once after
+    /// System Settings cold-starts (works around macOS dropping sub-pane anchors on cold launch).
+    @MainActor
+    private static func openPrivacySubpane(anchor: String) {
+        let primaryURL = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)")
+        let fallbackURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+        guard let url = primaryURL ?? fallbackURL else { return }
+
+        let settingsWasRunning = NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier == "com.apple.systempreferences"
+        }
+
+        NSWorkspace.shared.open(url)
+        if !settingsWasRunning {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 

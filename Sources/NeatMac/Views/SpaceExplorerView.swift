@@ -191,7 +191,7 @@ struct SpaceExplorerView: View {
             if state.isScanningSpace {
                 ScanningRadarView(
                     title: "正在分析目录占用",
-                    subtitle: "正在并发计算 \(displayTitle(for: state.spaceExplorerCurrentURL)) 中各项的磁盘占用…",
+                    subtitle: "正在计算 \(displayTitle(for: state.spaceExplorerCurrentURL)) 的磁盘占用…",
                     accent: NeatTheme.brandTeal,
                     symbol: "chart.bar.doc.horizontal.fill"
                 )

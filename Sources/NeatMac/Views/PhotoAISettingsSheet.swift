@@ -393,7 +393,7 @@ struct PhotoAISettingsSheet: View {
                                 HStack(spacing: 12) {
                                     HStack(spacing: 10) {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text("并发分组数")
+                                            Text("同时分析组数")
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(.secondary)
                                             Text("同时请求 AI 的组数")

@@ -7,6 +7,7 @@ struct SettingsAndPermissionsView: View {
     enum SettingsTab: String, CaseIterable, Identifiable {
         case appearance
         case general
+        case exclusions
         case permissions
         case history
         case pro
@@ -17,6 +18,7 @@ struct SettingsAndPermissionsView: View {
             switch self {
             case .appearance: return L10n.t("外观与主题", "Appearance")
             case .general: return L10n.t("通用设置", "General")
+            case .exclusions: return L10n.t("排除列表", "Exclusions")
             case .permissions: return L10n.t("权限体检", "Permissions")
             case .history: return L10n.t("清理历史", "History")
             case .pro: return "NeatMac Pro"
@@ -27,6 +29,7 @@ struct SettingsAndPermissionsView: View {
             switch self {
             case .appearance: return "paintpalette.fill"
             case .general: return "slider.horizontal.3"
+            case .exclusions: return "shield.lefthalf.filled"
             case .permissions: return "checkmark.shield.fill"
             case .history: return "clock.arrow.circlepath"
             case .pro: return "crown.fill"
@@ -71,7 +74,7 @@ struct SettingsAndPermissionsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.t("设置", "Settings"))
                         .font(.title2.bold())
-                    Text(L10n.t("个性化主题外观、通用偏好、系统权限体检与清理记录。", "Customize themes, general preferences, macOS permissions, and cleanup history."))
+                    Text(L10n.t("个性化主题外观、通用偏好、排除列表、系统权限体检与清理记录。", "Customize themes, general preferences, exclusions, macOS permissions, and cleanup history."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -152,6 +155,8 @@ struct SettingsAndPermissionsView: View {
                         appearanceTabView
                     case .general:
                         generalTabView
+                    case .exclusions:
+                        ExclusionListView(state: state)
                     case .permissions:
                         permissionsTabView
                     case .history:
@@ -722,34 +727,40 @@ struct SettingsAndPermissionsView: View {
                 permissionCard(
                     title: L10n.t("完全磁盘访问权限", "Full Disk Access"),
                     subtitle: state.fullDiskAccessStatus.isGranted
-                        ? L10n.t("扫描系统缓存、废纸篓与应用深度残留所需（已正常生效）", "Required to scan protected caches, Trash & app leftovers (Active)")
-                        : L10n.t("扫描系统缓存、废纸篓与应用深度残留所需。若更新版本后系统设置中显示已开启但此处未生效，请点「重置失效记录」后重新勾选。", "Required for protected caches & leftovers. If already toggled on after an update, click Reset Stale Entry and re-enable."),
+                        ? L10n.t("已生效，可完整扫描系统缓存、废纸篓与应用残留。", "Active for scanning protected caches, Trash, and app leftovers.")
+                        : L10n.t("macOS 禁止应用通过密码弹窗自动开启此权限。点下方按钮将自动清理旧记录、打开系统设置并定位 NeatMac，勾选后点「立即重启」即可生效。", "macOS requires toggling this in System Settings. Click below to clear stale records, open Settings, and locate NeatMac."),
                     icon: "internaldrive.fill",
                     isOK: state.fullDiskAccessStatus.isGranted,
                     statusText: state.fullDiskAccessStatus.isGranted
                         ? L10n.t("已授权", "Granted")
                         : L10n.t("建议开启", "Recommended"),
-                    actionTitle: L10n.t("前往系统设置", "Open Settings"),
-                    secondaryActionTitle: state.fullDiskAccessStatus.isGranted ? nil : L10n.t("重置失效记录", "Reset Stale Entry"),
+                    actionTitle: state.fullDiskAccessStatus.isGranted
+                        ? L10n.t("打开设置", "Open Settings")
+                        : L10n.t("修复并开启", "Fix & Open"),
+                    secondaryActionTitle: state.fullDiskAccessStatus.isGranted ? nil : L10n.t("立即重启", "Relaunch"),
                     secondaryAction: {
-                        SystemPermissionsService.resetFullDiskAccessAndOpenSettings()
-                        state.statusMessage = L10n.t("已清理旧版本权限记录，请在系统设置中重新勾选 NeatMac", "Cleared stale permission entry — please re-enable NeatMac in System Settings")
+                        SystemPermissionsService.relaunchApplication()
                     }
                 ) {
-                    SystemPermissionsService.openFullDiskAccessSettings()
+                    if state.fullDiskAccessStatus.isGranted {
+                        SystemPermissionsService.openFullDiskAccessSettings()
+                    } else {
+                        SystemPermissionsService.resetFullDiskAccessAndOpenSettings()
+                        state.statusMessage = L10n.t("已打开系统设置并定位 NeatMac，勾选开关后点「立即重启」即可生效", "Opened System Settings and located NeatMac. Toggle it on, then click Relaunch.")
+                    }
                 }
 
                 permissionCard(
                     title: L10n.t("系统照片图库权限", "Photos Library Access"),
-                    subtitle: L10n.t("读取 Apple 照片与 iCloud 缩略图并移入最近删除", "Needed for Apple Photos / iCloud similarity scanning"),
+                    subtitle: L10n.t("用于读取 Apple 照片与 iCloud 缩略图，并在确认后移入最近删除。", "Used to read Apple Photos / iCloud thumbnails and move selected items to Recently Deleted."),
                     icon: "photo.on.rectangle.angled",
                     isOK: state.photoLibraryAuthStatus.canReadPhotos,
                     statusText: state.photoLibraryAuthStatus.canReadPhotos
                         ? L10n.t("已授权", "Granted")
                         : L10n.t("未授权", "Not Granted"),
                     actionTitle: state.photoLibraryAuthStatus == .notDetermined
-                        ? L10n.t("立即请求授权", "Request Access")
-                        : L10n.t("前往系统设置", "Open Settings")
+                        ? L10n.t("请求授权", "Request Access")
+                        : L10n.t("打开设置", "Open Settings")
                 ) {
                     if state.photoLibraryAuthStatus == .notDetermined {
                         Task { await state.requestPhotoLibraryPermission() }

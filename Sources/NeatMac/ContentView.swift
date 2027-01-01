@@ -486,8 +486,22 @@ struct ContentView: View {
         case .startupItems:
             guard state.hasScannedStartupItems, !state.startupItems.isEmpty else { return nil }
             return "\(state.startupItems.count)"
-        case .exclusions:
-            return state.exclusionEntries.isEmpty ? nil : "\(state.exclusionEntries.count)"
+        case .purePaste:
+            if state.purePasteConfig.isEnabled {
+                if let until = state.purePastePausedUntil, until > Date() {
+                    return L10n.t("暂停", "Paused")
+                }
+                return "ON"
+            }
+            return nil
+        case .keepAwake:
+            if state.keepAwakeState.isActive {
+                if let expires = state.keepAwakeState.expiresAt {
+                    return AppState.formatClockTime(expires)
+                }
+                return "ON"
+            }
+            return nil
         case .settings:
             return nil
         }
@@ -599,8 +613,10 @@ struct ContentView: View {
             DuplicateFilesView(state: state)
         case .startupItems:
             StartupItemsView(state: state)
-        case .exclusions:
-            ExclusionListView(state: state)
+        case .purePaste:
+            PurePasteView(state: state)
+        case .keepAwake:
+            KeepAwakeView(state: state)
         case .settings:
             SettingsAndPermissionsView(state: state)
         }

@@ -14,8 +14,9 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case photoCleaner = "照片清理"
     case spaceExplorer = "空间分析"
     case duplicates = "重复文件"
+    case purePaste = "纯净粘贴"
+    case keepAwake = "保持唤醒"
     case startupItems = "启动项管理"
-    case exclusions = "排除列表"
     case settings = "设置"
 
     public var id: String { rawValue }
@@ -32,8 +33,9 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .photoCleaner: return L10n.t("照片清理", "Photo Cleaner")
         case .spaceExplorer: return L10n.t("空间分析", "Space Lens")
         case .duplicates: return L10n.t("重复文件", "Duplicates")
+        case .purePaste: return L10n.t("纯净粘贴", "Pure Paste")
+        case .keepAwake: return L10n.t("保持唤醒", "Keep Awake")
         case .startupItems: return L10n.t("启动项管理", "Startup Items")
-        case .exclusions: return L10n.t("排除列表", "Exclusions")
         case .settings: return L10n.t("设置", "Settings")
         }
     }
@@ -50,8 +52,9 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .photoCleaner: return "photo.stack.fill"
         case .spaceExplorer: return "chart.bar.doc.horizontal.fill"
         case .duplicates: return "doc.on.doc.fill"
+        case .purePaste: return "doc.plaintext.fill"
+        case .keepAwake: return "cup.and.saucer.fill"
         case .startupItems: return "bolt.badge.clock.fill"
-        case .exclusions: return "shield.lefthalf.filled"
         case .settings: return "gearshape.fill"
         }
     }
@@ -87,7 +90,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
             case .maintenance: return [.overview]
             case .apps: return [.uninstaller, .packageUpdates, .leftovers]
             case .cleanup: return [.systemJunk, .largeFiles, .duplicates, .developerCleaner]
-            case .tools: return [.spaceExplorer, .startupItems, .exclusions]
+            case .tools: return [.purePaste, .keepAwake, .spaceExplorer, .startupItems]
             }
         }
 
@@ -271,6 +274,10 @@ public final class AppState {
     public let deletionEngine: DeletionEngine
     public let runningAppController = RunningAppController()
     public let trashMonitor: TrashAppMonitor
+    public let purePasteConfigStore = PurePasteConfigStore()
+    public let purePasteMonitor: PurePasteMonitor
+    public let keepAwakeConfigStore = KeepAwakeConfigStore()
+    public let keepAwakeController: KeepAwakeController
     public let updateChecker = UpdateChecker()
     public let updateInstaller = AppUpdateInstaller()
     private var trashPanelController: TrashMonitorPanelController?
@@ -301,6 +308,37 @@ public final class AppState {
     }
 
     private static let trashMonitorKey = "NeatMac.isTrashMonitorEnabled"
+    public static let purePasteEnabledKey = "NeatMac.isPurePasteEnabled"
+    public static let keepAwakeActiveKey = "NeatMac.isKeepAwakeActive"
+
+    // Keep Awake state
+    public var keepAwakeConfig: KeepAwakeConfig {
+        didSet {
+            guard keepAwakeConfig != oldValue else { return }
+            keepAwakeConfigStore.save(keepAwakeConfig)
+            keepAwakeController.updateConfig(keepAwakeConfig)
+        }
+    }
+    public var keepAwakeState: KeepAwakeRuntimeState = KeepAwakeRuntimeState()
+
+    // Pure Paste state
+    public var purePasteConfig: PurePasteConfig {
+        didSet {
+            guard purePasteConfig != oldValue else { return }
+            UserDefaults.standard.set(purePasteConfig.isEnabled, forKey: Self.purePasteEnabledKey)
+            purePasteConfigStore.save(purePasteConfig)
+            purePasteMonitor.updateConfig(purePasteConfig)
+            if !purePasteConfig.isEnabled {
+                purePastePausedUntil = nil
+                purePasteSkipNextArmed = false
+            }
+        }
+    }
+    public var purePasteCleanedCount: Int = 0
+    public var purePasteRecentEvents: [PurePasteEventSummary] = []
+    public var purePastePausedUntil: Date? = nil
+    public var purePasteSkipNextArmed: Bool = false
+    private var purePastePauseTask: Task<Void, Never>?
 
     // App Uninstaller state
     public var installedApps: [InstalledApp] = []
@@ -417,6 +455,9 @@ public final class AppState {
 
     // Overview Metrics state
     public var systemMetrics: SystemMetricsSnapshot?
+    public var isReclaimingMemory = false
+    public var memoryReclaimFeedback: String?
+    private var memoryReclaimFeedbackTask: Task<Void, Never>?
 
     // Exclusions state
     public var exclusionEntries: [ExclusionEntry] = []
@@ -460,6 +501,15 @@ public final class AppState {
         self.photoAIProfileStore = PhotoAIProfileStore()
         self.deletionEngine = DeletionEngine(safetyPolicy: policy)
         self.trashMonitor = TrashAppMonitor(safetyPolicy: policy, exclusions: exclusionStore)
+        let loadedPurePasteConfig = purePasteConfigStore.load()
+        self.purePasteConfig = loadedPurePasteConfig
+        self.purePasteMonitor = PurePasteMonitor(config: loadedPurePasteConfig)
+        UserDefaults.standard.set(loadedPurePasteConfig.isEnabled, forKey: Self.purePasteEnabledKey)
+        let loadedKeepAwakeConfig = keepAwakeConfigStore.load()
+        self.keepAwakeConfig = loadedKeepAwakeConfig
+        self.keepAwakeController = KeepAwakeController(config: loadedKeepAwakeConfig)
+        self.keepAwakeState = self.keepAwakeController.currentState()
+        UserDefaults.standard.set(false, forKey: Self.keepAwakeActiveKey)
         self.exclusionEntries = exclusionStore.allEntries()
         self.cleanupHistoryRecords = cleanupHistoryStore.allRecords()
         self.fullDiskAccessStatus = permissionsService.checkFullDiskAccess()
@@ -543,6 +593,35 @@ public final class AppState {
         if isTrashMonitorEnabled {
             startTrashMonitor()
         }
+
+        purePasteMonitor.setEventHandler { [weak self] summary in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.purePasteCleanedCount += 1
+                self.purePasteSkipNextArmed = false
+                self.purePasteRecentEvents.insert(summary, at: 0)
+                if self.purePasteRecentEvents.count > 12 {
+                    self.purePasteRecentEvents.removeLast(self.purePasteRecentEvents.count - 12)
+                }
+            }
+        }
+        purePasteMonitor.setSkipConsumedHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.purePasteSkipNextArmed = false
+            }
+        }
+        if purePasteConfig.isEnabled {
+            purePasteMonitor.start()
+        }
+
+        keepAwakeController.setStateHandler { [weak self] runtime in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.keepAwakeState = runtime
+                UserDefaults.standard.set(runtime.isActive, forKey: Self.keepAwakeActiveKey)
+            }
+        }
+        keepAwakeController.startObservingSystem()
 
         revertProExclusiveAppearanceIfNeeded()
 
@@ -1299,6 +1378,37 @@ public final class AppState {
 
     public func refreshSystemMetrics() {
         systemMetrics = metricsService.captureSnapshot()
+    }
+
+    public func reclaimMemoryNow() {
+        guard !isReclaimingMemory else { return }
+        isReclaimingMemory = true
+        memoryReclaimFeedback = nil
+        memoryReclaimFeedbackTask?.cancel()
+
+        let service = metricsService
+        Task.detached(priority: .utility) { [weak self] in
+            let result = service.reclaimMemory()
+            let updatedSnapshot = service.captureSnapshot()
+            await MainActor.run {
+                guard let self else { return }
+                self.systemMetrics = updatedSnapshot
+                self.isReclaimingMemory = false
+                if result.freedBytes >= 10 * 1024 * 1024 {
+                    self.memoryReclaimFeedback = L10n.t(
+                        "已释放 \(ByteFormat.string(from: result.freedBytes))",
+                        "Freed \(ByteFormat.string(from: result.freedBytes))"
+                    )
+                } else {
+                    self.memoryReclaimFeedback = L10n.t("内存状态良好", "Memory already optimal")
+                }
+                self.memoryReclaimFeedbackTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(3.5))
+                    guard !Task.isCancelled else { return }
+                    self?.memoryReclaimFeedback = nil
+                }
+            }
+        }
     }
 
     // MARK: - AI Photo Cleaner
@@ -2675,6 +2785,139 @@ public final class AppState {
             guard let self else { return }
             await self.executeDeletion(targets: targets, mode: .permanentDelete) { _ in }
         }
+    }
+
+    // MARK: - Pure Paste Actions
+
+    public func purifyClipboardNow() {
+        if let summary = purePasteMonitor.purifyCurrentClipboardNow() {
+            let rulesText = summary.appliedRules.prefix(2).joined(separator: " · ")
+            statusMessage = L10n.t(
+                "已净化当前剪贴板（\(rulesText.isEmpty ? "纯文本" : rulesText)，耗时 \(Self.formatMicroseconds(summary.durationMicroseconds))）",
+                "Clipboard purified (\(rulesText.isEmpty ? "Plain Text" : rulesText), \(Self.formatMicroseconds(summary.durationMicroseconds)))"
+            )
+        } else {
+            statusMessage = L10n.t("当前剪贴板已是纯净内容或受安全保护跳过", "Clipboard is already clean or protected")
+        }
+    }
+
+    public func armSkipNextPurePasteCopy() {
+        purePasteSkipNextArmed = true
+        purePasteMonitor.armSkipNextCopy()
+        statusMessage = L10n.t("下一次复制将保留原始格式，之后自动恢复净化", "Next copy will keep original formatting")
+    }
+
+    public func pausePurePaste(minutes: Int) {
+        let seconds = TimeInterval(minutes * 60)
+        purePastePausedUntil = Date().addingTimeInterval(seconds)
+        purePasteMonitor.pause(forSeconds: seconds)
+        purePastePauseTask?.cancel()
+        purePastePauseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            guard !Task.isCancelled, let self else { return }
+            self.purePastePausedUntil = nil
+        }
+        statusMessage = L10n.t("纯净粘贴已暂停 \(minutes) 分钟", "Pure Paste paused for \(minutes) min")
+    }
+
+    public func resumePurePaste() {
+        purePastePauseTask?.cancel()
+        purePastePauseTask = nil
+        purePastePausedUntil = nil
+        purePasteSkipNextArmed = false
+        purePasteMonitor.pause(forSeconds: nil)
+        statusMessage = L10n.t("已恢复纯净粘贴", "Pure Paste resumed")
+    }
+
+    public func addPurePasteAppRule(bundleID: String, displayName: String) {
+        let trimmedID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty else { return }
+        if purePasteConfig.appRules.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(trimmedID) == .orderedSame }) {
+            return
+        }
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        purePasteConfig.appRules.append(
+            PurePasteAppRule(bundleIdentifier: trimmedID, displayName: name.isEmpty ? trimmedID : name)
+        )
+    }
+
+    public func removePurePasteAppRule(bundleID: String) {
+        purePasteConfig.appRules.removeAll { $0.bundleIdentifier == bundleID }
+    }
+
+    public func addPurePasteCustomRule(_ rule: PurePasteCustomRule) {
+        guard !rule.pattern.isEmpty else { return }
+        purePasteConfig.customRules.append(rule)
+    }
+
+    public func removePurePasteCustomRule(id: UUID) {
+        purePasteConfig.customRules.removeAll { $0.id == id }
+    }
+
+    public func togglePurePasteCustomRule(id: UUID) {
+        guard let idx = purePasteConfig.customRules.firstIndex(where: { $0.id == id }) else { return }
+        purePasteConfig.customRules[idx].isEnabled.toggle()
+    }
+
+    public func resetPurePasteConfig() {
+        let keepEnabled = purePasteConfig.isEnabled
+        var fresh = PurePasteConfig()
+        fresh.isEnabled = keepEnabled
+        purePasteConfig = fresh
+        statusMessage = L10n.t("已恢复默认设置", "Restored default settings")
+    }
+
+    // MARK: - Keep Awake Actions
+
+    public func toggleKeepAwake(_ enabled: Bool) {
+        if enabled {
+            keepAwakeController.activate(durationMinutes: keepAwakeConfig.defaultDurationMinutes)
+        } else {
+            keepAwakeController.deactivate()
+        }
+    }
+
+    public func activateKeepAwake(durationMinutes: Int) {
+        keepAwakeConfig.defaultDurationMinutes = durationMinutes
+        keepAwakeController.activate(durationMinutes: durationMinutes)
+    }
+
+    public func deactivateKeepAwake() {
+        keepAwakeController.deactivate()
+    }
+
+    public func addKeepAwakeTriggerApp(bundleID: String, displayName: String) {
+        let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if keepAwakeConfig.triggerApps.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return
+        }
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        keepAwakeConfig.triggerApps.append(
+            KeepAwakeAppTrigger(bundleIdentifier: trimmed, displayName: name.isEmpty ? trimmed : name)
+        )
+    }
+
+    public func removeKeepAwakeTriggerApp(bundleID: String) {
+        keepAwakeConfig.triggerApps.removeAll { $0.bundleIdentifier == bundleID }
+    }
+
+    public func stopBackgroundServicesOnTerminate() {
+        keepAwakeController.stopAll()
+        purePasteMonitor.stop()
+    }
+
+    public static func formatClockTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    public static func formatMicroseconds(_ us: Int) -> String {
+        if us < 1_000 {
+            return "\(us) µs"
+        }
+        return String(format: "%.2f ms", Double(us) / 1_000.0)
     }
 }
 

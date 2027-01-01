@@ -32,12 +32,23 @@ chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
 echo "==> Signing $APP_BUNDLE..."
 ENTITLEMENTS="$ROOT_DIR/Resources/NeatMac.entitlements"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+    # Auto-detect a stable local signing identity so macOS TCC permissions persist across rebuilds
+    for candidate in "NeatMac Local Dev" "Apple Development" "Developer ID Application"; do
+        MATCHED="$(security find-identity -v -p codesigning 2>/dev/null | grep -F "$candidate" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+        if [[ -n "$MATCHED" ]]; then
+            SIGN_IDENTITY="$MATCHED"
+            break
+        fi
+    done
+fi
+
 if [[ -n "$SIGN_IDENTITY" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$SIGN_IDENTITY"; then
     codesign --force --deep --options runtime --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
-    echo "Signed with: $SIGN_IDENTITY"
+    echo "Signed with stable identity: $SIGN_IDENTITY"
 else
     codesign --force --deep --identifier "com.neatmac.app" --entitlements "$ENTITLEMENTS" --sign - "$APP_BUNDLE"
-    echo "Signed with ad-hoc signature."
+    echo "Signed with ad-hoc signature (tip: create a local 'NeatMac Local Dev' code-signing cert in Keychain Access to keep TCC permissions across rebuilds)."
 fi
 
 echo "==> Done: $APP_BUNDLE"

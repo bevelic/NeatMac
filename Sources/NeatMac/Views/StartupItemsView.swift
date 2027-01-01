@@ -108,7 +108,7 @@ struct StartupItemsView: View {
 
             if state.isScanningStartupItems {
                 ScanningRadarView(
-                    title: L10n.t("正在扫描启动代理与守护进程", "Scanning LaunchAgents & Daemons"),
+                    title: L10n.t("正在扫描启动项与后台任务", "Scanning Login Items & Background Tasks"),
                     subtitle: L10n.t("正在解析 ~/Library/LaunchAgents 与 /Library/LaunchDaemons…", "Parsing plist entries in LaunchAgents & LaunchDaemons…"),
                     accent: accent,
                     symbol: "bolt.badge.clock.fill"

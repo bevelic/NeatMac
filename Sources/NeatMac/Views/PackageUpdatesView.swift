@@ -100,7 +100,7 @@ struct PackageUpdatesView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                TextField("搜索包名、应用名或生态", text: $searchQuery)
+                TextField("搜索应用名、包名或来源", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.subheadline)
                 if !searchQuery.isEmpty {
@@ -162,7 +162,7 @@ struct PackageUpdatesView: View {
                         return count > 0 ? "\(eco.title) (\(count))" : eco.title
                     }
                     let installedCount = state.installedEcosystems.count
-                    return installedCount > 0 ? "全部生态 (\(installedCount))" : "全部生态"
+                    return installedCount > 0 ? "全部来源 (\(installedCount))" : "全部来源"
                 }()
 
                 NeatDropdownButton(
@@ -178,7 +178,7 @@ struct PackageUpdatesView: View {
                     } label: {
                         let isAll = state.selectedPackageEcosystem == nil
                         Label(
-                            isAll ? "全部已安装生态 (\(state.installedEcosystems.count)) · 当前" : "全部已安装生态 (\(state.installedEcosystems.count))",
+                            isAll ? "全部已安装来源 (\(state.installedEcosystems.count)) · 当前" : "全部已安装来源 (\(state.installedEcosystems.count))",
                             systemImage: "square.grid.2x2.fill"
                         )
                     }
@@ -250,10 +250,10 @@ struct PackageUpdatesView: View {
 
             // Main body
             if state.isScanningPackageUpdates {
-                let targetTitle = state.selectedPackageEcosystem?.title ?? "全部已安装生态"
+                let targetTitle = state.selectedPackageEcosystem?.title ?? "全部已安装来源"
                 ScanningRadarView(
                     title: "正在检查可用更新",
-                    subtitle: "正在并发查询 \(targetTitle) 的最新版本信息…",
+                    subtitle: "正在查询 \(targetTitle) 的最新版本…",
                     accent: accent,
                     symbol: "arrow.triangle.2.circlepath.circle.fill"
                 )
@@ -261,7 +261,7 @@ struct PackageUpdatesView: View {
                 NeatEmptyStateView(
                     icon: "arrow.triangle.2.circlepath.circle.fill",
                     title: "统一检查本机应用与开发包更新",
-                    subtitle: "本机已检测到 \(state.installedEcosystems.count) 个可用包管理生态。可在上方下拉选择单个类型或全部检查，支持一键更新、逐个更新与忽略更新。",
+                    subtitle: "本机已检测到 \(state.installedEcosystems.count) 个可用包管理工具。可在上方筛选单个来源或检查全部，支持一键更新、逐个更新与忽略版本。",
                     accent: accent,
                     actionTitle: "立即检查更新"
                 ) {
@@ -271,7 +271,7 @@ struct PackageUpdatesView: View {
                 NeatEmptyStateView(
                     icon: selected.systemImage,
                     title: "未检测到 \(selected.title)",
-                    subtitle: "当前系统 PATH 中未找到 \(selected.binaryNames.joined(separator: " / "))，请切换其他生态类型。",
+                    subtitle: "当前未找到 \(selected.binaryNames.joined(separator: " / "))，请切换其他来源。",
                     accent: .secondary
                 )
             } else if filteredUpdates.isEmpty {
@@ -279,7 +279,7 @@ struct PackageUpdatesView: View {
                     icon: "checkmark.seal.fill",
                     title: "所有应用与包均为最新",
                     subtitle: searchQuery.isEmpty
-                        ? "当前所选生态下没有待更新项目。"
+                        ? "当前来源下没有可用更新。"
                         : "没有匹配「\(searchQuery)」的更新项目。",
                     accent: NeatTheme.brandEmerald
                 )
