@@ -1387,26 +1387,28 @@ public final class AppState {
         memoryReclaimFeedbackTask?.cancel()
 
         let service = metricsService
-        Task.detached(priority: .utility) { [weak self] in
-            let result = service.reclaimMemory()
-            let updatedSnapshot = service.captureSnapshot()
-            await MainActor.run {
-                guard let self else { return }
-                self.systemMetrics = updatedSnapshot
-                self.isReclaimingMemory = false
-                if result.freedBytes >= 10 * 1024 * 1024 {
-                    self.memoryReclaimFeedback = L10n.t(
-                        "已释放 \(ByteFormat.string(from: result.freedBytes))",
-                        "Freed \(ByteFormat.string(from: result.freedBytes))"
-                    )
-                } else {
-                    self.memoryReclaimFeedback = L10n.t("内存状态良好", "Memory already optimal")
-                }
-                self.memoryReclaimFeedbackTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(3.5))
-                    guard !Task.isCancelled else { return }
-                    self?.memoryReclaimFeedback = nil
-                }
+        Task { @MainActor [weak self] in
+            let (result, updatedSnapshot) = await Task.detached(priority: .utility) {
+                let reclaimResult = service.reclaimMemory()
+                let snapshot = service.captureSnapshot()
+                return (reclaimResult, snapshot)
+            }.value
+
+            guard let self else { return }
+            self.systemMetrics = updatedSnapshot
+            self.isReclaimingMemory = false
+            if result.freedBytes >= 10 * 1024 * 1024 {
+                self.memoryReclaimFeedback = L10n.t(
+                    "已释放 \(ByteFormat.string(from: result.freedBytes))",
+                    "Freed \(ByteFormat.string(from: result.freedBytes))"
+                )
+            } else {
+                self.memoryReclaimFeedback = L10n.t("内存状态良好", "Memory already optimal")
+            }
+            self.memoryReclaimFeedbackTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3.5))
+                guard !Task.isCancelled else { return }
+                self?.memoryReclaimFeedback = nil
             }
         }
     }
